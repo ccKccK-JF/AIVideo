@@ -1,0 +1,140 @@
+# 生产/联调：Nginx 静态前端 + 全部后端服务
+name: shortvideo
+
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: shortvideo-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: root123
+      MYSQL_DATABASE: shortvideo
+      TZ: Asia/Shanghai
+    ports:
+      - "3308:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-proot123"]
+      interval: 10s
+      timeout: 5s
+      retries: 8
+      start_period: 30s
+    networks:
+      - shortvideo-net
+
+  redis:
+    image: redis:7-alpine
+    container_name: shortvideo-redis
+    command: redis-server --appendonly yes
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    networks:
+      - shortvideo-net
+
+  gateway:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.golang
+      args:
+        MAIN_PATH: gateway/cmd/server/main.go
+        PORT: 8080
+    container_name: shortvideo-gateway
+    env_file:
+      - ../.env
+    environment:
+      MYSQL_DSN: root:root123@tcp(mysql:3306)/shortvideo?charset=utf8mb4&parseTime=True&loc=Local
+      REDIS_ADDR: redis:6379
+      TZ: Asia/Shanghai
+    ports:
+      - "8080:8080"
+    volumes:
+      - ../uploads:/root/uploads
+      - ../logs:/root/logs
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - shortvideo-net
+    restart: unless-stopped
+
+  short-video:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.golang
+      args:
+        MAIN_PATH: short-video/cmd/server/main.go
+        PORT: 8081
+    container_name: shortvideo-service
+    environment:
+      TZ: Asia/Shanghai
+    ports:
+      - "8081:8081"
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - shortvideo-net
+    restart: unless-stopped
+
+  highlight:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.golang
+      args:
+        MAIN_PATH: highlight/cmd/server/main.go
+        PORT: 8082
+    container_name: highlight-service
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - shortvideo-net
+    restart: unless-stopped
+
+  interaction:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.golang
+      args:
+        MAIN_PATH: interaction/cmd/server/main.go
+        PORT: 8083
+    container_name: interaction-service
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - shortvideo-net
+    restart: unless-stopped
+
+  aigc:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.golang
+      args:
+        MAIN_PATH: aigc/cmd/server/main.go
+        PORT: 8084
+    container_name: aigc-service
+    networks:
+      - shortvideo-net
+    restart: unless-stopped
+
+volumes:
+  mysql-data:
+  redis-data:
+
+networks:
+  shortvideo-net:
+    driver: bridge

@@ -1,0 +1,13 @@
+.git
+.gitignore
+*.log
+logs/
+node_modules/
+dist/
+.DS_Store
+*.exe
+*.exe~
+agent-transcripts/
+mcps/
+terminals/
+deploy/README.md

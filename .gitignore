@@ -1,0 +1,23 @@
+.env
+*.exe
+*.exe~
+logs/
+node_modules/
+dist/
+.DS_Store
+
+# Android
+.gradle/
+local.properties
+.idea/
+build/
+*.iml
+.cxx/
+captures/
+*.apk
+*.jks
+
+# Go
+bin/
+vendor/
+

@@ -1,0 +1,22 @@
+# 通用 Go 微服务镜像（通过 build args 指定入口与端口）
+ARG MAIN_PATH=gateway/cmd/server/main.go
+ARG PORT=8080
+
+FROM golang:1.24-alpine AS builder
+ARG MAIN_PATH
+WORKDIR /app
+COPY go.mod go.sum ./
+RUN GOPROXY=https://goproxy.cn,direct go mod download
+COPY . .
+RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o /app/server ./${MAIN_PATH}
+
+FROM alpine:3.20
+ARG PORT
+RUN apk --no-cache add ca-certificates tzdata ffmpeg \
+    && cp /usr/share/zoneinfo/Asia/Shanghai /etc/localtime \
+    && echo "Asia/Shanghai" > /etc/timezone
+WORKDIR /root/
+RUN mkdir -p logs uploads
+COPY --from=builder /app/server ./server
+EXPOSE ${PORT}
+CMD ["./server"]
