@@ -1,5 +1,5 @@
 # 通用 Go 微服务镜像（通过 build args 指定入口与端口）
-ARG MAIN_PATH=gateway/cmd/server/main.go
+ARG MAIN_PATH=services/gateway/cmd/server/main.go
 ARG PORT=8080
 
 FROM golang:1.24-alpine AS builder

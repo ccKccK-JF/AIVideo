@@ -45,7 +45,7 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile.golang
       args:
-        MAIN_PATH: gateway/cmd/server/main.go
+        MAIN_PATH: services/gateway/cmd/server/main.go
         PORT: 8080
     container_name: shortvideo-gateway-dev
     env_file:
@@ -74,7 +74,7 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile.golang
       args:
-        MAIN_PATH: short-video/cmd/server/main.go
+        MAIN_PATH: services/short-video/cmd/server/main.go
         PORT: 8081
     container_name: shortvideo-short-video-dev
     environment:
@@ -95,7 +95,7 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile.golang
       args:
-        MAIN_PATH: highlight/cmd/server/main.go
+        MAIN_PATH: services/highlight/cmd/server/main.go
         PORT: 8082
     container_name: shortvideo-highlight-dev
     environment:
@@ -118,7 +118,7 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile.golang
       args:
-        MAIN_PATH: interaction/cmd/server/main.go
+        MAIN_PATH: services/interaction/cmd/server/main.go
         PORT: 8083
     container_name: shortvideo-interaction-dev
     environment:
@@ -141,7 +141,7 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile.golang
       args:
-        MAIN_PATH: aigc/cmd/server/main.go
+        MAIN_PATH: services/aigc/cmd/server/main.go
         PORT: 8084
     container_name: shortvideo-aigc-dev
     environment:
@@ -154,31 +154,9 @@ services:
     networks:
       - shortvideo-net
 
-  frontend:
-    build:
-      context: ..
-      dockerfile: frontend/Dockerfile.dev
-    container_name: shortvideo-frontend-dev
-    environment:
-      VITE_PROXY_TARGET: http://gateway:8080
-      CHOKIDAR_USEPOLLING: "true"
-      WATCHPACK_POLLING: "true"
-      TZ: Asia/Shanghai
-    ports:
-      - "3000:3000"
-    volumes:
-      # 挂载整个 frontend，保留容器内 node_modules
-      - ../frontend:/app
-      - frontend_node_modules:/app/node_modules
-    depends_on:
-      - gateway
-    networks:
-      - shortvideo-net
-
 volumes:
   mysql-data-dev:
   redis-data-dev:
-  frontend_node_modules:
 
 networks:
   shortvideo-net:
