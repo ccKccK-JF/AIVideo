@@ -15,39 +15,45 @@ import (
 	"go.uber.org/zap"
 )
 
+// VideoAnalyzer 视频分析服务：核心业务逻辑类，负责协调 FFmpeg 抽帧、调用大模型并持久化分析结果
 type VideoAnalyzer struct {
 	store *store.Store
 	llm   *VolcLLM
 	aigc  *AIGCService
 }
 
+// NewVideoAnalyzer 创建视频分析服务实例
 func NewVideoAnalyzer(st *store.Store, aigc *AIGCService) *VideoAnalyzer {
 	return &VideoAnalyzer{store: st, llm: NewVolcLLMFromEnv(), aigc: aigc}
 }
 
+// aiHighlightDraft 大模型生成的“高光时刻”中间结构
 type aiHighlightDraft struct {
-	TimePercent float64 `json:"time_percent"`
-	Type        string  `json:"type"`
-	Content     string  `json:"content"`
-	Label       string  `json:"label"`
-	Emoji       string  `json:"emoji"`
+	TimePercent float64 `json:"time_percent"` // 触发时间百分比 (0-100)
+	Type        string  `json:"type"`         // 特效类型 (如 surprise, fire)
+	Content     string  `json:"content"`      // 互动描述
+	Label       string  `json:"label"`        // 按钮显示的文字
+	Emoji       string  `json:"emoji"`        // 按钮显示的图标
 }
 
+// aiBranchDraft 大模型生成的“剧情分支”中间结构
 type aiBranchDraft struct {
-	TimePercent float64  `json:"time_percent"`
-	Options     []string `json:"options"`
-	PromptHint  string   `json:"prompt_hint"`
+	TimePercent float64  `json:"time_percent"` // 分支点时间百分比
+	Options     []string `json:"options"`      // 选项列表
+	PromptHint  string   `json:"prompt_hint"`  // AIGC 生成提示词引导
 }
 
+// aiAnalysisJSON 大模型输出的完整 JSON 协议结构
 type aiAnalysisJSON struct {
-	Summary     string             `json:"summary"`
-	Highlights  []aiHighlightDraft `json:"highlights"`
-	BranchPoint aiBranchDraft      `json:"branch_point"`
+	Summary     string             `json:"summary"`      // 剧情总结
+	Highlights  []aiHighlightDraft `json:"highlights"`   // 高光互动点列表
+	BranchPoint aiBranchDraft      `json:"branch_point"` // 剧情分支配置
 }
 
+// RunAsync 异步启动视频分析任务，避免阻塞上传接口
 func (a *VideoAnalyzer) RunAsync(episodeID uint, title, localPath string) {
 	go func() {
-		defer func() { recover() }()
+		defer func() { recover() }() // 异常恢复，防止协程崩溃导致主进程退出
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 		defer cancel()
 		if err := a.Analyze(ctx, episodeID, title, localPath); err != nil {
@@ -57,18 +63,23 @@ func (a *VideoAnalyzer) RunAsync(episodeID uint, title, localPath string) {
 	}()
 }
 
+// Analyze 执行完整的视频分析流程：状态更新 -> 抽帧 -> AI 分析 -> 结果入库
 func (a *VideoAnalyzer) Analyze(ctx context.Context, episodeID uint, title, localPath string) error {
+	// 1. 更新状态为分析中
 	_ = a.store.SetEpisodeAnalysis(episodeID, "processing", "", 0)
 
+	// 2. 获取视频时长（通过 ffprobe）
 	duration, err := probeDurationSec(localPath)
 	if err != nil {
 		logger.L().Warn("ffprobe failed, use default duration", zap.Error(err))
 		duration = 90
 	}
 
+	// 3. 视频抽帧（提取 5 张关键帧作为大模型视觉输入）
 	frames, err := extractFrameJPEGs(localPath, duration, nil, 5)
 	var result *aiAnalysisJSON
 
+	// 4. 调用 AI：优先使用多模态视觉理解，失败或未开启则降级为纯文本分析
 	if a.llm.Enabled() && err == nil && len(frames) > 0 {
 		result, err = a.analyzeWithVision(ctx, title, duration, frames)
 	}
@@ -79,6 +90,7 @@ func (a *VideoAnalyzer) Analyze(ctx context.Context, episodeID uint, title, loca
 		return fmt.Errorf("AI analysis failed and fallback disabled: %v", err)
 	}
 
+	// 5. 将分析出的剧情摘要、高光点和分支点持久化到数据库
 	if err := a.persistAnalysis(episodeID, duration, result); err != nil {
 		_ = a.store.SetEpisodeAnalysis(episodeID, "failed", "", duration)
 		return err

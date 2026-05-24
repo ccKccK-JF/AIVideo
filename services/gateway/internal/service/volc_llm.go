@@ -12,34 +12,36 @@ import (
 	"time"
 )
 
-// 鐏北鏂硅垷 OpenAI 鍏煎鎺ュ彛锛歨ttps://ark.cn-beijing.volces.com/api/v3
-// 鏂囨。锛歨ttps://www.volcengine.com/docs/82379/1399008
+// 火山方舟 OpenAI 兼容接口：https://ark.cn-beijing.volces.com/api/v3
+// 文档：https://www.volcengine.com/docs/82379/1399008
 
 type VolcLLM struct {
 	APIKey  string
-	Model   string // 鎺ㄧ悊鎺ュ叆鐐?ID锛屽 ep-xxxxxxxx
+	Model   string // 推理接入点 ID，如 ep-xxxxxxxx
 	BaseURL string
 	Client  *http.Client
 }
 
+// NewVolcLLMFromEnv 从环境变量初始化大模型配置
 func NewVolcLLMFromEnv() *VolcLLM {
 	key := strings.TrimSpace(os.Getenv("VOLC_ARK_API_KEY"))
 	model := strings.TrimSpace(os.Getenv("VOLC_ARK_MODEL"))
 	base := strings.TrimSpace(os.Getenv("VOLC_ARK_BASE_URL"))
 
-	// Fallback to standard OpenAI env vars
+	// 降级检查：如果没配置火山专有的，尝试检查标准的 OPENAI 环境变量
 	if key == "" {
 		key = strings.TrimSpace(os.Getenv("OPENAI_API_KEY"))
 	}
 	if model == "" {
 		model = strings.TrimSpace(os.Getenv("OPENAI_MODEL"))
 		if model == "" {
-			model = "gpt-4o-mini" // default fallback model
+			model = "gpt-4o-mini" // 默认降级模型
 		}
 	}
 	if base == "" {
 		base = strings.TrimSpace(os.Getenv("OPENAI_BASE_URL"))
 		if base == "" {
+			// 默认使用火山引擎北京接入点
 			base = "https://ark.cn-beijing.volces.com/api/v3"
 		}
 	}
@@ -52,10 +54,11 @@ func NewVolcLLMFromEnv() *VolcLLM {
 		APIKey:  key,
 		Model:   model,
 		BaseURL: base,
-		Client:  &http.Client{Timeout: 90 * time.Second},
+		Client:  &http.Client{Timeout: 90 * time.Second}, // 设置 90 秒超时，因为视觉分析较慢
 	}
 }
 
+// Enabled 检查大模型服务是否已配置并可用
 func (v *VolcLLM) Enabled() bool {
 	return v.APIKey != ""
 }
@@ -84,6 +87,15 @@ type chatResponse struct {
 	} `json:"error"`
 }
 
+// VisionModel 获取视觉模型 ID，优先使用专用的 VOLC_ARK_VISION_MODEL
+func (v *VolcLLM) VisionModel() string {
+	if m := strings.TrimSpace(os.Getenv("VOLC_ARK_VISION_MODEL")); m != "" {
+		return m
+	}
+	return v.Model
+}
+
+// Chat 纯文本对话接口
 func (v *VolcLLM) Chat(ctx context.Context, systemPrompt, userPrompt string) (string, error) {
 	if !v.Enabled() {
 		return "", fmt.Errorf("volc ark not configured: set VOLC_ARK_API_KEY and VOLC_ARK_MODEL")
@@ -97,52 +109,10 @@ func (v *VolcLLM) Chat(ctx context.Context, systemPrompt, userPrompt string) (st
 		Temperature: 0.85,
 		MaxTokens:   1200,
 	}
-	raw, err := json.Marshal(reqBody)
-	if err != nil {
-		return "", err
-	}
-	url := v.BaseURL + "/chat/completions"
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(raw))
-	if err != nil {
-		return "", err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+v.APIKey)
-
-	resp, err := v.Client.Do(req)
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-	body, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("ark api http %d: %s", resp.StatusCode, string(body))
-	}
-	var out chatResponse
-	if err := json.Unmarshal(body, &out); err != nil {
-		return "", err
-	}
-	if out.Error != nil && out.Error.Message != "" {
-		return "", fmt.Errorf("ark api error: %s", out.Error.Message)
-	}
-	if len(out.Choices) == 0 || out.Choices[0].Message.Content == "" {
-		return "", fmt.Errorf("ark api empty response")
-	}
-	content := out.Choices[0].Message.Content
-	if s, ok := content.(string); ok {
-		return strings.TrimSpace(s), nil
-	}
-	return strings.TrimSpace(fmt.Sprintf("%v", content)), nil
+	return v.doRequest(ctx, reqBody)
 }
 
-// VisionModel 浼樺厛 VOLC_ARK_VISION_MODEL锛屽惁鍒欏鐢?VOLC_ARK_MODEL锛堥渶涓烘敮鎸佽瘑鍥剧殑鎺ュ叆鐐癸級
-func (v *VolcLLM) VisionModel() string {
-	if m := strings.TrimSpace(os.Getenv("VOLC_ARK_VISION_MODEL")); m != "" {
-		return m
-	}
-	return v.Model
-}
-
+// ChatWithImages 多模态对话接口（支持传图片 Base64 进行视觉分析）
 func (v *VolcLLM) ChatWithImages(ctx context.Context, systemPrompt, userText string, imagesBase64 []string) (string, error) {
 	if !v.Enabled() {
 		return "", fmt.Errorf("volc ark not configured")
@@ -171,6 +141,11 @@ func (v *VolcLLM) ChatWithImages(ctx context.Context, systemPrompt, userText str
 		Temperature: 0.4,
 		MaxTokens:   2000,
 	}
+	return v.doRequest(ctx, reqBody)
+}
+
+// doRequest 执行 HTTP 请求并处理响应
+func (v *VolcLLM) doRequest(ctx context.Context, reqBody chatRequest) (string, error) {
 	raw, err := json.Marshal(reqBody)
 	if err != nil {
 		return "", err
@@ -182,6 +157,7 @@ func (v *VolcLLM) ChatWithImages(ctx context.Context, systemPrompt, userText str
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+v.APIKey)
+
 	resp, err := v.Client.Do(req)
 	if err != nil {
 		return "", err
@@ -189,21 +165,21 @@ func (v *VolcLLM) ChatWithImages(ctx context.Context, systemPrompt, userText str
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("ark vision http %d: %s", resp.StatusCode, string(body))
+		return "", fmt.Errorf("ark api http %d: %s", resp.StatusCode, string(body))
 	}
 	var out chatResponse
 	if err := json.Unmarshal(body, &out); err != nil {
 		return "", err
 	}
 	if out.Error != nil && out.Error.Message != "" {
-		return "", fmt.Errorf("ark vision error: %s", out.Error.Message)
+		return "", fmt.Errorf("ark api error: %s", out.Error.Message)
 	}
 	if len(out.Choices) == 0 {
-		return "", fmt.Errorf("ark vision empty response")
+		return "", fmt.Errorf("ark api empty response")
 	}
-	c := out.Choices[0].Message.Content
-	if s, ok := c.(string); ok {
+	content := out.Choices[0].Message.Content
+	if s, ok := content.(string); ok {
 		return strings.TrimSpace(s), nil
 	}
-	return strings.TrimSpace(fmt.Sprintf("%v", c)), nil
+	return strings.TrimSpace(fmt.Sprintf("%v", content)), nil
 }

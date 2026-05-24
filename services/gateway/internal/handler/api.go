@@ -18,6 +18,7 @@ import (
 	"go.uber.org/zap"
 )
 
+// API 结构体，持有所有业务逻辑所需的 Service 和 Store
 type API struct {
 	Store       *store.Store
 	Interaction *service.InteractionService
@@ -27,10 +28,12 @@ type API struct {
 	Log         *zap.Logger
 }
 
+// OK 统一成功响应格式
 func (a *API) OK(c *gin.Context, data interface{}) {
 	c.JSON(http.StatusOK, gin.H{"code": errcode.Success, "msg": errcode.GetMsg(errcode.Success), "data": data})
 }
 
+// Fail 统一失败响应格式
 func (a *API) Fail(c *gin.Context, code int, msg string) {
 	if msg == "" {
 		msg = errcode.GetMsg(code)
@@ -38,10 +41,12 @@ func (a *API) Fail(c *gin.Context, code int, msg string) {
 	c.JSON(http.StatusOK, gin.H{"code": code, "msg": msg})
 }
 
+// ListVideos 获取广场视频列表，支持 Redis 缓存以提高性能
 func (a *API) ListVideos(c *gin.Context) {
 	ctx := c.Request.Context()
 	cacheKey := "cache:videos:list"
 
+	// 1. 尝试从 Redis 获取缓存
 	rdb := redis.Get()
 	if cachedData, err := rdb.Get(ctx, cacheKey).Result(); err == nil {
 		var out []gin.H
@@ -51,6 +56,7 @@ func (a *API) ListVideos(c *gin.Context) {
 		}
 	}
 
+	// 2. 缓存失效，从数据库读取
 	list, err := a.Store.ListVideos()
 	if err != nil {
 		a.Fail(c, errcode.DBError, "")
@@ -59,8 +65,8 @@ func (a *API) ListVideos(c *gin.Context) {
 	out := make([]gin.H, 0, len(list))
 	for _, v := range list {
 		ep, err := a.Store.FirstEpisodeByVideo(v.ID)
+		// 仅展示 AI 分析状态为 ready 的视频，确保用户点进去有内容看
 		if err != nil || ep.AnalysisStatus != "ready" {
-			// 如果第一集还没分析完成或者 AIGC 还没生成完，不展示在广场
 			continue
 		}
 
@@ -73,7 +79,7 @@ func (a *API) ListVideos(c *gin.Context) {
 		item["episode_id"] = ep.ID
 		item["analysis_status"] = ep.AnalysisStatus
 		if ep.PlotSummary != "" {
-			item["desc"] = ep.PlotSummary
+			item["desc"] = ep.PlotSummary // 优先展示 AI 生成的剧情梗概
 		}
 		if v.VideoURL == "" {
 			item["video_url"] = ep.VideoURL
@@ -81,6 +87,7 @@ func (a *API) ListVideos(c *gin.Context) {
 		out = append(out, item)
 	}
 
+	// 3. 将结果存入 Redis 缓存 5 分钟
 	if raw, err := json.Marshal(out); err == nil {
 		rdb.Set(ctx, cacheKey, raw, 5*time.Minute)
 	}
@@ -141,6 +148,7 @@ func (a *API) HighlightStats(c *gin.Context) {
 	a.OK(c, gin.H{"highlight_id": hlID, "total": cnt})
 }
 
+// Interact 处理用户对高光点的即时点击互动
 func (a *API) Interact(c *gin.Context) {
 	var req struct {
 		UserID      string `json:"user_id" binding:"required"`
@@ -160,16 +168,20 @@ func (a *API) Interact(c *gin.Context) {
 	if epID == 0 {
 		epID = hl.EpisodeID
 	}
+	// 识别真实用户 ID（如果是登录用户则使用 UID）
 	uid := resolveInteractUserID(c, req.UserID)
+	// 记录互动行为并获取该点的最新点击总数
 	total, ok, err := a.Interaction.Record(c.Request.Context(), epID, req.HighlightID, uid, hl.Type)
 	if err != nil {
 		a.Fail(c, errcode.RedisError, "")
 		return
 	}
 	if !ok {
-		a.Fail(c, errcode.InteractionDuplicate, "")
+		a.Fail(c, errcode.InteractionDuplicate, "") // 防止恶意刷票
 		return
 	}
+
+	// 通过 WebSocket 向该房间的所有在线用户广播最新的点击数和特效
 	room := strconv.FormatUint(uint64(epID), 10)
 	var emoji string
 	var comp map[string]interface{}
@@ -186,8 +198,11 @@ func (a *API) Interact(c *gin.Context) {
 		"highlight_content": hl.Content,
 		"emoji":             emoji,
 	})
+	
+	// 更新最近互动流
 	recent, _ := a.Interaction.GetRecent(c.Request.Context(), epID, 12)
 	a.Hub.BroadcastJSON(room, gin.H{"type": "recent_feed", "items": recent})
+	
 	a.OK(c, gin.H{"new_count": total})
 }
 

@@ -5,7 +5,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
@@ -95,21 +94,28 @@ func (a *API) DeleteVideo(c *gin.Context) {
 	a.OK(c, gin.H{"deleted": true, "id": id})
 }
 
+// UploadVideoAuth 处理带有身份验证的视频上传
 func (a *API) UploadVideoAuth(c *gin.Context) {
+	// 1. 验证用户登录态
 	u, ok := middleware.GetUser(c)
 	if !ok {
 		a.Fail(c, errcode.Unauthorized, "请先登录")
 		return
 	}
 	title := c.PostForm("title")
+
+	// 2. 获取上传的文件
 	file, err := c.FormFile("video")
 	if err != nil {
 		logger.L().Error("FormFile error: " + err.Error())
+		// 优雅丢弃未读数据，防止连接重置 (ERR_CONNECTION_RESET)
 		io.Copy(io.Discard, c.Request.Body)
 		c.Request.Body.Close()
 		a.Fail(c, errcode.ParamError, "上传视频失败: "+err.Error())
 		return
 	}
+
+	// 3. 文件名安全处理：防止路径穿越和特殊字符问题
 	safeName := filepath.Base(file.Filename)
 	safeName = strings.Map(func(r rune) rune {
 		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '.' || r == '_' || r == '-' {
@@ -117,17 +123,23 @@ func (a *API) UploadVideoAuth(c *gin.Context) {
 		}
 		return '_'
 	}, safeName)
+
+	// 生成唯一的本地存储文件名
 	filename := fmt.Sprintf("%d_%d_%s", u.ID, time.Now().Unix(), safeName)
 	savePath := filepath.Join("./uploads", filename)
+
+	// 4. 保存文件到本地磁盘
 	if err := c.SaveUploadedFile(file, savePath); err != nil {
 		logger.L().Error("SaveUploadedFile error: " + err.Error())
 		a.Fail(c, errcode.InternalServer, "保存视频失败")
 		return
 	}
+
+	// 5. 数据库记录创建：视频主表
 	v := &model.Video{
 		UserID:    u.ID,
 		Title:     title,
-		Cover:     "https://picsum.photos/400/600?random=" + strconv.FormatInt(time.Now().Unix(), 10),
+		Cover:     "https://coresg-normal.trae.ai/api/ide/v1/text_to_image?prompt=" + title + "&image_size=portrait_4_3", // 使用 AI 生成一张封面
 		Episodes:  1,
 		VideoURL:  "/uploads/" + filename,
 		CreatedAt: time.Now(),
@@ -136,6 +148,8 @@ func (a *API) UploadVideoAuth(c *gin.Context) {
 		a.Fail(c, errcode.DBError, "")
 		return
 	}
+
+	// 6. 数据库记录创建：剧集明细表
 	ep := &model.Episode{
 		VideoID:        v.ID,
 		Number:         1,
@@ -143,15 +157,19 @@ func (a *API) UploadVideoAuth(c *gin.Context) {
 		VideoURL:       v.VideoURL,
 		Title:          "第1集",
 		LocalPath:      savePath,
-		AnalysisStatus: "processing",
+		AnalysisStatus: "processing", // 初始状态为处理中
 	}
 	if err := a.Store.DB.Create(ep).Error; err != nil {
 		a.Fail(c, errcode.DBError, "")
 		return
 	}
+
+	// 7. 触发异步 AI 剧情分析任务
 	if a.Analyzer != nil {
 		a.Analyzer.RunAsync(ep.ID, title, savePath)
 	}
+
+	// 8. 返回成功响应
 	a.OK(c, gin.H{
 		"id": v.ID, "title": v.Title, "cover": v.Cover,
 		"video_url": v.VideoURL, "created_at": v.CreatedAt.Format("2006-01-02 15:04:05"),
