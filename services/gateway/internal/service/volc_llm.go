@@ -12,12 +12,12 @@ import (
 	"time"
 )
 
-// 火山方舟 OpenAI 兼容接口：https://ark.cn-beijing.volces.com/api/v3
-// 文档：https://www.volcengine.com/docs/82379/1399008
+// 鐏北鏂硅垷 OpenAI 鍏煎鎺ュ彛锛歨ttps://ark.cn-beijing.volces.com/api/v3
+// 鏂囨。锛歨ttps://www.volcengine.com/docs/82379/1399008
 
 type VolcLLM struct {
 	APIKey  string
-	Model   string // 推理接入�?ID，如 ep-xxxxxxxx
+	Model   string // 鎺ㄧ悊鎺ュ叆鐐?ID锛屽 ep-xxxxxxxx
 	BaseURL string
 	Client  *http.Client
 }
@@ -26,7 +26,7 @@ func NewVolcLLMFromEnv() *VolcLLM {
 	key := strings.TrimSpace(os.Getenv("VOLC_ARK_API_KEY"))
 	model := strings.TrimSpace(os.Getenv("VOLC_ARK_MODEL"))
 	base := strings.TrimSpace(os.Getenv("VOLC_ARK_BASE_URL"))
-	
+
 	// Fallback to standard OpenAI env vars
 	if key == "" {
 		key = strings.TrimSpace(os.Getenv("OPENAI_API_KEY"))
@@ -40,7 +40,7 @@ func NewVolcLLMFromEnv() *VolcLLM {
 	if base == "" {
 		base = strings.TrimSpace(os.Getenv("OPENAI_BASE_URL"))
 		if base == "" {
-			base = "https://api.openai.com/v1"
+			base = "https://ark.cn-beijing.volces.com/api/v3"
 		}
 	}
 
@@ -135,7 +135,7 @@ func (v *VolcLLM) Chat(ctx context.Context, systemPrompt, userPrompt string) (st
 	return strings.TrimSpace(fmt.Sprintf("%v", content)), nil
 }
 
-// VisionModel 优先 VOLC_ARK_VISION_MODEL，否则复�?VOLC_ARK_MODEL（需为支持识图的接入点）
+// VisionModel 浼樺厛 VOLC_ARK_VISION_MODEL锛屽惁鍒欏鐢?VOLC_ARK_MODEL锛堥渶涓烘敮鎸佽瘑鍥剧殑鎺ュ叆鐐癸級
 func (v *VolcLLM) VisionModel() string {
 	if m := strings.TrimSpace(os.Getenv("VOLC_ARK_VISION_MODEL")); m != "" {
 		return m

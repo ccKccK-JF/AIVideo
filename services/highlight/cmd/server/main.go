@@ -21,8 +21,8 @@ type Highlight struct {
 
 var demoHighlights = []Highlight{
 	{ID: 1, EpisodeID: 1, TimePoint: 15, Type: "like", Content: "主角被扇耳光，怒目而视"},
-	{ID: 2, EpisodeID: 1, TimePoint: 45, Type: "love", Content: "男主出现，英雄救�?},
-	{ID: 3, EpisodeID: 1, TimePoint: 75, Type: "surprise", Content: "女主亮出身份，全场震�?},
+	{ID: 2, EpisodeID: 1, TimePoint: 45, Type: "love", Content: "男主出现，英雄救美"},
+	{ID: 3, EpisodeID: 1, TimePoint: 75, Type: "surprise", Content: "女主亮出身份，全场震惊"},
 }
 
 func main() {
@@ -30,10 +30,10 @@ func main() {
 	logger.Init(&logger.Config{
 		ServiceName: "highlight",
 		Level:       "info",
-		Filename:     "logs/highlight.log",
-		MaxSize:      100,
-		MaxBackups:   10,
-		MaxAge:       30,
+		Filename:    "logs/highlight.log",
+		MaxSize:     100,
+		MaxBackups:  10,
+		MaxAge:      30,
 	})
 	log := logger.L()
 	defer log.Sync()

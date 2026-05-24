@@ -91,7 +91,7 @@ func (s *InteractionService) GetRecent(ctx context.Context, episodeID uint, limi
 
 func maskUser(userID string) string {
 	if len(userID) <= 4 {
-		return "用户" + userID
+		return "鐢ㄦ埛" + userID
 	}
-	return "用户" + userID[len(userID)-4:]
+	return "鐢ㄦ埛" + userID[len(userID)-4:]
 }

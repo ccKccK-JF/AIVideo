@@ -8,9 +8,10 @@ import (
 	"strings"
 	"time"
 
+	"shortvideo/pkg/logger"
 	"shortvideo/services/gateway/internal/model"
 	"shortvideo/services/gateway/internal/store"
-	"shortvideo/pkg/logger"
+
 	"go.uber.org/zap"
 )
 
@@ -75,7 +76,7 @@ func (a *VideoAnalyzer) Analyze(ctx context.Context, episodeID uint, title, loca
 		result, err = a.analyzeWithText(ctx, title, duration)
 	}
 	if err != nil || result == nil {
-		result = defaultAnalysis(title, duration)
+		return fmt.Errorf("AI analysis failed and fallback disabled: %v", err)
 	}
 
 	if err := a.persistAnalysis(episodeID, duration, result); err != nil {
@@ -86,12 +87,16 @@ func (a *VideoAnalyzer) Analyze(ctx context.Context, episodeID uint, title, loca
 }
 
 func (a *VideoAnalyzer) analyzeWithVision(ctx context.Context, title string, duration int, frames []string) (*aiAnalysisJSON, error) {
-	system := `你是短剧内容分析专家。根据视频抽帧画面，输出严格 JSON（不�?markdown），格式�?{"summary":"剧情简�?0字内","highlights":[{"time_percent":25,"type":"like|love|surprise|fire","content":"高光时刻的具体剧情描�?,"label":"按钮文案","emoji":"😡"}],"branch_point":{"time_percent":90,"options":["选项1","选项2","选项3"],"prompt_hint":"引导用户输入的提�?}}
-highlights 3-5 个。注�?type 字段会触发不同的播放特效�?- surprise: 触发 0.5x 慢动作（适合震惊、反转）
-- love: 触发 0.8x 柔和慢动作（适合情感、浪漫）
-- fire: 触发 1.25x 快进（适合打斗、紧张、高燃）
-- like: 普通点赞，无倍速特效�?请根据剧情跌宕起伏选择合适的 type �?emoji（如 😱、❤️、😡、🔥、🎉、👍）。time_percent �?0-100 的整数或小数；branch_point 放在集末。`
-	user := fmt.Sprintf("短剧标题�?s\n视频时长�?%d 秒。请仔细分析画面节奏、冲突与情绪高点，准确标记高光时间点，并生成贴合剧情的互动按钮文案和 emoji�?, title, duration)
+	system := `你是短剧内容分析专家。根据视频抽帧画面，输出严格 JSON（不要 markdown），格式如：{"summary":"剧情简介50字内","highlights":[{"time_percent":25,"type":"like|love|surprise|fire|burst|shock","content":"高光时刻的具体剧情描述","label":"按钮文案","emoji":"😡"}],"branch_point":{"time_percent":90,"options":["选项1","选项2","选项3"],"prompt_hint":"引导用户输入的提示"}}
+highlights 必须包含至少 8 到 15 个高光点，密集分布在剧情高潮、反转或打斗处。注意 type 字段会触发不同的播放特效，请务必根据剧情节奏准确选择：
+- surprise: 触发 0.5x 慢动作（适合极度震惊、身份揭开、重磅反转）
+- love: 触发 0.8x 柔和慢动作（适合深情对视、告白、温情瞬间）
+- fire: 触发 1.25x 快进（适合打斗、追逐、情绪爆发、高燃对峙）
+- burst: 触发震动特效（适合爆发瞬间）
+- shock: 触发恐吓特效（适合恐怖、惊吓）
+- like: 普通点赞，无倍速特效。
+请根据剧情跌宕起伏选择合适的 type 和 emoji（如 😱、❤️、😡、🔥、🎉、👍、💥）。time_percent 为 0-100 的整数或小数；branch_point 放在集末。`
+	user := fmt.Sprintf("短剧标题：%s\n视频时长：%d 秒。请仔细分析画面节奏、冲突与情绪高点，准确标记高光时间点，并生成贴合剧情的互动按钮文案和 emoji。", title, duration)
 	text, err := a.llm.ChatWithImages(ctx, system, user, frames)
 	if err != nil {
 		return nil, err
@@ -104,9 +109,15 @@ func (a *VideoAnalyzer) analyzeWithText(ctx context.Context, title string, durat
 		return nil, fmt.Errorf("llm disabled")
 	}
 	system := `你是短剧编剧。仅输出 JSON，格式：
-{"summary":"...","highlights":[{"time_percent":20,"type":"like|love|surprise|fire","content":"...","label":"点赞","emoji":"👍"}],"branch_point":{"time_percent":92,"options":["复仇","和解","反转"],"prompt_hint":"..."}}
-要求生成 3-5 个高光时刻。type 对应特效：surprise(0.5x慢放), love(0.8x慢放), fire(1.25x快进), like(无特�?。`
-	user := fmt.Sprintf("标题�?s，时�?%d 秒。请设计竖屏短剧高光互动点与结尾分支�?, title, duration)
+{"summary":"...","highlights":[{"time_percent":20,"type":"like|love|surprise|fire|burst|shock","content":"...","label":"点赞","emoji":"👍"}],"branch_point":{"time_percent":92,"options":["复仇","和解","反转"],"prompt_hint":"..."}}
+要求生成至少 8 到 15 个高光时刻，密集分布在剧情高潮、反转或打斗处。type 对应特效，请根据剧情张力选择：
+- surprise: 0.5x 慢动作（震惊、反转）
+- love: 0.8x 慢动作（情感瞬间）
+- fire: 1.25x 快进（高燃时刻）
+- burst: 爆发
+- shock: 恐吓
+- like: 无特效`
+	user := fmt.Sprintf("标题：%s，时长：%d 秒。请设计竖屏短剧高光互动点与结尾分支。", title, duration)
 	text, err := a.llm.Chat(ctx, system, user)
 	if err != nil {
 		return nil, err
@@ -125,22 +136,6 @@ func parseAnalysisJSON(raw string) (*aiAnalysisJSON, error) {
 		return nil, err
 	}
 	return &out, nil
-}
-
-func defaultAnalysis(title string, duration int) *aiAnalysisJSON {
-	return &aiAnalysisJSON{
-		Summary: fmt.Sprintf("�?s》讲述一段充满反转的竖屏短剧，时长约 %d 秒�?, title, duration),
-		Highlights: []aiHighlightDraft{
-			{TimePercent: 20, Type: "fire", Content: "冲突爆发，主角面临抉�?, Label: "高燃", Emoji: "🔥"},
-			{TimePercent: 50, Type: "love", Content: "情感升温，关系出现转�?, Label: "爱心", Emoji: "❤️"},
-			{TimePercent: 75, Type: "surprise", Content: "身份反转，全场震�?, Label: "震惊", Emoji: "😱"},
-		},
-		BranchPoint: aiBranchDraft{
-			TimePercent: 92,
-			Options:     []string{"复仇路线", "和解路线", "开放式结局"},
-			PromptHint:  "描述你希望下一集如何发展�?,
-		},
-	}
 }
 
 func (a *VideoAnalyzer) persistAnalysis(episodeID uint, duration int, r *aiAnalysisJSON) error {
@@ -188,7 +183,8 @@ func (a *VideoAnalyzer) persistAnalysis(episodeID uint, duration int, r *aiAnaly
 	}
 	_ = a.store.CreateBranchPoint(bp)
 
-	// 触发分支视频预生�?	if a.aigc != nil {
+	// 触发分支视频预生成
+	if a.aigc != nil {
 		a.aigc.PreGenerateForBranch(episodeID, bp)
 		_ = a.store.UpdateVideoDesc(ep.VideoID, r.Summary)
 		// 如果有分支，进入 aigc_processing 状态，等待生成完成

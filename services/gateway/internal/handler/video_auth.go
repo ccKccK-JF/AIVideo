@@ -2,18 +2,21 @@ package handler
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/gin-gonic/gin"
+	"shortvideo/pkg/auth"
+	"shortvideo/pkg/errcode"
+	"shortvideo/pkg/logger"
 	"shortvideo/services/gateway/internal/middleware"
 	"shortvideo/services/gateway/internal/model"
 	"shortvideo/services/gateway/internal/store"
-	"shortvideo/pkg/auth"
-	"shortvideo/pkg/errcode"
+
+	"github.com/gin-gonic/gin"
 )
 
 func (a *API) videoItem(v model.Video) gin.H {
@@ -73,7 +76,7 @@ func (a *API) DeleteVideo(c *gin.Context) {
 		return
 	}
 	if v.UserID != u.ID {
-		a.Fail(c, errcode.Unauthorized, "无权删除该视�?)
+		a.Fail(c, errcode.Unauthorized, "无权删除该视频")
 		return
 	}
 	eps, _ := a.Store.ListEpisodesByVideo(id)
@@ -101,7 +104,10 @@ func (a *API) UploadVideoAuth(c *gin.Context) {
 	title := c.PostForm("title")
 	file, err := c.FormFile("video")
 	if err != nil {
-		a.Fail(c, errcode.ParamError, "上传视频失败")
+		logger.L().Error("FormFile error: " + err.Error())
+		io.Copy(io.Discard, c.Request.Body)
+		c.Request.Body.Close()
+		a.Fail(c, errcode.ParamError, "上传视频失败: "+err.Error())
 		return
 	}
 	safeName := filepath.Base(file.Filename)
@@ -114,6 +120,7 @@ func (a *API) UploadVideoAuth(c *gin.Context) {
 	filename := fmt.Sprintf("%d_%d_%s", u.ID, time.Now().Unix(), safeName)
 	savePath := filepath.Join("./uploads", filename)
 	if err := c.SaveUploadedFile(file, savePath); err != nil {
+		logger.L().Error("SaveUploadedFile error: " + err.Error())
 		a.Fail(c, errcode.InternalServer, "保存视频失败")
 		return
 	}
@@ -134,7 +141,7 @@ func (a *API) UploadVideoAuth(c *gin.Context) {
 		Number:         1,
 		Duration:       0,
 		VideoURL:       v.VideoURL,
-		Title:          "�?�?,
+		Title:          "第1集",
 		LocalPath:      savePath,
 		AnalysisStatus: "processing",
 	}
@@ -152,7 +159,7 @@ func (a *API) UploadVideoAuth(c *gin.Context) {
 	})
 }
 
-// resolveInteractUserID 登录用户用账�?ID，游客用客户端传的匿�?ID
+// resolveInteractUserID 登录用户用账号 ID，游客用客户端传的匿名 ID
 func resolveInteractUserID(c *gin.Context, fallback string) string {
 	if u, ok := middleware.GetUser(c); ok {
 		return auth.UserIDString(u.ID)

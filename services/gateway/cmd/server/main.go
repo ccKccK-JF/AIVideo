@@ -3,14 +3,15 @@ package main
 import (
 	"os"
 
-	"github.com/gin-gonic/gin"
+	"shortvideo/pkg/logger"
+	"shortvideo/pkg/redis"
+	"shortvideo/pkg/utils"
 	"shortvideo/services/gateway/internal/handler"
 	"shortvideo/services/gateway/internal/middleware"
 	"shortvideo/services/gateway/internal/service"
 	"shortvideo/services/gateway/internal/store"
-	"shortvideo/pkg/logger"
-	"shortvideo/pkg/redis"
-	"shortvideo/pkg/utils"
+
+	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
 )
 
@@ -56,6 +57,7 @@ func main() {
 	}
 
 	r := gin.New()
+	r.Use(gin.Logger())
 	r.Use(gin.Recovery())
 	r.Use(middleware.GlobalRateLimit())
 	r.Use(corsMiddleware())
@@ -77,6 +79,11 @@ func main() {
 		v1.GET("/videos/:id", api.GetVideo)
 		v1.POST("/videos/upload", middleware.AuthRequired(), api.UploadVideoAuth)
 		v1.DELETE("/videos/:id", middleware.AuthRequired(), api.DeleteVideo)
+
+		v1.POST("/videos/:id/like", middleware.AuthRequired(), api.LikeVideo)
+		v1.DELETE("/videos/:id/like", middleware.AuthRequired(), api.UnlikeVideo)
+		v1.GET("/videos/:id/comments", api.ListVideoComments)
+		v1.POST("/videos/:id/comments", middleware.AuthRequired(), api.AddVideoComment)
 
 		v1.GET("/episodes/:id", api.GetEpisode)
 		v1.GET("/episodes/:id/analysis", api.GetEpisodeAnalysis)
@@ -106,7 +113,7 @@ func corsMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		c.Writer.Header().Set("Access-Control-Allow-Origin", "*")
 		c.Writer.Header().Set("Access-Control-Allow-Methods", "GET,POST,PUT,DELETE,OPTIONS")
-		c.Writer.Header().Set("Access-Control-Allow-Headers", "Content-Type,Token")
+		c.Writer.Header().Set("Access-Control-Allow-Headers", "Origin, Content-Type, Content-Length, Accept-Encoding, X-CSRF-Token, Authorization, Token")
 		if c.Request.Method == "OPTIONS" {
 			c.AbortWithStatus(200)
 			return

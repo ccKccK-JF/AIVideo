@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"io"
 	"net/http"
 	"strings"
 
@@ -20,7 +21,11 @@ func AuthRequired() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		u, ok := parseUser(c)
 		if !ok {
-			c.JSON(http.StatusOK, gin.H{"code": errcode.Unauthorized, "msg": errcode.GetMsg(errcode.Unauthorized)})
+			// Read body to prevent connection reset
+			errStr := c.GetString("auth_error")
+			io.Copy(io.Discard, c.Request.Body)
+			c.Request.Body.Close()
+			c.JSON(http.StatusOK, gin.H{"code": errcode.Unauthorized, "msg": errcode.GetMsg(errcode.Unauthorized) + " " + errStr})
 			c.Abort()
 			return
 		}
@@ -51,6 +56,8 @@ func parseUser(c *gin.Context) (*AuthUser, bool) {
 	}
 	claims, err := auth.ParseToken(token)
 	if err != nil {
+		// Log the error
+		c.Set("auth_error", err.Error())
 		return nil, false
 	}
 	return &AuthUser{ID: claims.UserID, Username: claims.Username}, true

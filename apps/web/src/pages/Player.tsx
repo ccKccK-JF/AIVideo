@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ArrowLeft, Heart, MessageCircle, Share2, Sparkles } from 'lucide-react';
-import { fetchHighlights, fetchBranchPoints, interactHighlight, generateBranch, Highlight, BranchPoint } from '../utils/api';
+import { ArrowLeft, Heart, MessageCircle, Share2, Sparkles, Brain } from 'lucide-react';
+import { fetchHighlights, fetchBranchPoints, interactHighlight, generateBranch, Highlight, BranchPoint, likeVideo, unlikeVideo } from '../utils/api';
 import { useStore } from '../store/useStore';
 import { GlassCard } from '../components/GlassCard';
+import { CommentsDrawer } from '../components/CommentsDrawer';
 
 export const Player = () => {
   const { id } = useParams();
@@ -23,6 +24,11 @@ export const Player = () => {
   const [shownBranches] = useState<Set<number>>(new Set());
   const [isGenerating, setIsGenerating] = useState(false);
   const [videoUrl, setVideoUrl] = useState(video?.video_url || '');
+  const [isCommentsOpen, setIsCommentsOpen] = useState(false);
+  const [isLiked, setIsLiked] = useState(false);
+  const [likeCount, setLikeCount] = useState(video?.like_count || 0);
+  const [showPlotSummary, setShowPlotSummary] = useState(false);
+  const [interactionEffect, setInteractionEffect] = useState<{ active: boolean, type: string, emoji: string } | null>(null);
 
   // Fetch interaction data
   useEffect(() => {
@@ -31,6 +37,22 @@ export const Player = () => {
     fetchHighlights(video.episode_id).then(setHighlights).catch(console.error);
     fetchBranchPoints(video.episode_id).then(setBranchPoints).catch(console.error);
   }, [video]);
+
+  const toggleLike = async () => {
+    if (!video) return;
+    try {
+      if (isLiked) {
+        await unlikeVideo(video.id, userId);
+        setLikeCount(prev => prev - 1);
+      } else {
+        await likeVideo(video.id, userId);
+        setLikeCount(prev => prev + 1);
+      }
+      setIsLiked(!isLiked);
+    } catch (err) {
+      console.error(err);
+    }
+  };
 
   // Handle time update for interactions
   const handleTimeUpdate = () => {
@@ -43,20 +65,8 @@ export const Player = () => {
       setActiveHighlight(hl);
       shownHighlights.add(hl.id);
       
-      // Dynamic speed effects based on type
-      if (hl.type === 'surprise') {
-        videoRef.current.playbackRate = 0.5;
-        setTimeout(() => { if (videoRef.current) videoRef.current.playbackRate = 1; }, 2000);
-      } else if (hl.type === 'love') {
-        videoRef.current.playbackRate = 0.8;
-        setTimeout(() => { if (videoRef.current) videoRef.current.playbackRate = 1; }, 2500);
-      } else if (hl.type === 'fire') {
-        videoRef.current.playbackRate = 1.25;
-        setTimeout(() => { if (videoRef.current) videoRef.current.playbackRate = 1; }, 1500);
-      }
-      
-      // Auto-hide highlight after 3 seconds
-      setTimeout(() => setActiveHighlight(null), 3000);
+      // Auto-hide highlight after 4 seconds
+      setTimeout(() => setActiveHighlight(null), 4000);
     }
 
     // Check branch points
@@ -71,6 +81,29 @@ export const Player = () => {
   const handleInteract = async () => {
     if (!activeHighlight || !video?.episode_id) return;
     try {
+      // Trigger rich visual and speed effects based on interaction
+      const hlType = activeHighlight.type;
+      const emoji = JSON.parse(activeHighlight.component_json || '{}').emoji || '✨';
+      
+      setInteractionEffect({ active: true, type: hlType, emoji });
+      
+      if (videoRef.current) {
+        // Speed changes based on type (or default to burst speed)
+        if (hlType === 'surprise' || hlType === 'shock') {
+          videoRef.current.playbackRate = 0.5; // Slow motion
+        } else if (hlType === 'fire' || hlType === 'burst' || hlType === 'like') {
+          videoRef.current.playbackRate = 1.5; // Fast forward
+        } else {
+          videoRef.current.playbackRate = 1.25; // Slight fast forward
+        }
+
+        // Reset effects after 2.5 seconds
+        setTimeout(() => {
+          if (videoRef.current) videoRef.current.playbackRate = 1;
+          setInteractionEffect(null);
+        }, 2500);
+      }
+
       await interactHighlight(video.episode_id, activeHighlight.id, userId);
       setActiveHighlight(null);
     } catch (err) {
@@ -111,26 +144,36 @@ export const Player = () => {
       </button>
 
       {/* Main Video Container */}
-      <div className="relative w-full h-full max-w-[500px] bg-black shadow-2xl overflow-hidden">
+      <div className="relative w-full h-full max-w-[500px] bg-black shadow-2xl overflow-hidden group">
         <video
           ref={videoRef}
           src={videoUrl.startsWith('http') ? videoUrl : `http://localhost:8080${videoUrl}`}
-          className="w-full h-full object-cover"
+          className={`w-full h-full object-cover transition-all duration-300 ${
+            interactionEffect ? 'brightness-125 contrast-125 saturate-150 blur-[2px]' : ''
+          }`}
           autoPlay
           playsInline
+          controls
+          controlsList="nodownload"
           loop={!branchPoints.length}
           onTimeUpdate={handleTimeUpdate}
         />
 
         {/* Side Interactions */}
-        <div className="absolute right-4 bottom-32 flex flex-col gap-6 items-center z-40">
-          <button className="flex flex-col items-center gap-1 group">
-            <div className="p-3 rounded-full bg-black/20 backdrop-blur-md group-hover:bg-rose-gold/20 transition-all">
-              <Heart className="w-7 h-7 text-white group-hover:text-rose-gold transition-colors" />
+        <div className="absolute right-4 bottom-32 flex flex-col gap-6 items-center z-40 pointer-events-auto">
+          <button 
+            onClick={toggleLike}
+            className="flex flex-col items-center gap-1 group"
+          >
+            <div className={`p-3 rounded-full bg-black/20 backdrop-blur-md transition-all ${isLiked ? 'bg-rose-500/20' : 'group-hover:bg-rose-gold/20'}`}>
+              <Heart className={`w-7 h-7 transition-colors ${isLiked ? 'text-rose-500 fill-rose-500' : 'text-white group-hover:text-rose-gold'}`} />
             </div>
-            <span className="text-sm font-medium drop-shadow-md">{video.like_count}</span>
+            <span className="text-sm font-medium drop-shadow-md">{likeCount}</span>
           </button>
-          <button className="flex flex-col items-center gap-1 group">
+          <button 
+            onClick={() => setIsCommentsOpen(true)}
+            className="flex flex-col items-center gap-1 group"
+          >
             <div className="p-3 rounded-full bg-black/20 backdrop-blur-md group-hover:bg-white/20 transition-all">
               <MessageCircle className="w-7 h-7 text-white" />
             </div>
@@ -144,28 +187,78 @@ export const Player = () => {
         </div>
 
         {/* Bottom Info */}
-        <div className="absolute left-4 bottom-8 right-20 z-40">
+        <div className="absolute left-4 bottom-24 right-20 z-40 pointer-events-auto">
+          <motion.button
+            whileHover={{ scale: 1.05 }}
+            whileTap={{ scale: 0.95 }}
+            onClick={() => setShowPlotSummary(!showPlotSummary)}
+            className="mb-4 flex items-center gap-2 px-3 py-1.5 rounded-full bg-champagne/20 backdrop-blur-md border border-champagne/30 text-[10px] uppercase tracking-wider font-bold text-champagne"
+          >
+            <Brain className="w-3 h-3" />
+            AI Plot Analysis
+          </motion.button>
           <h2 className="text-2xl font-display font-semibold mb-2 drop-shadow-lg">{video.title}</h2>
-          <p className="text-sm text-white/80 line-clamp-2 drop-shadow-md">{video.desc}</p>
+          <AnimatePresence>
+            {showPlotSummary ? (
+              <motion.p
+                initial={{ opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: 'auto' }}
+                exit={{ opacity: 0, height: 0 }}
+                className="text-sm text-white/90 leading-relaxed bg-black/40 p-3 rounded-xl backdrop-blur-md border border-white/10"
+              >
+                {video.desc}
+              </motion.p>
+            ) : (
+              <p className="text-sm text-white/80 line-clamp-2 drop-shadow-md">{video.desc}</p>
+            )}
+          </AnimatePresence>
         </div>
+
+        {/* Interaction Visual Effect Overlay */}
+        <AnimatePresence>
+          {interactionEffect && (
+            <motion.div
+              initial={{ opacity: 0, scale: 0.8 }}
+              animate={{ opacity: 1, scale: 1.2 }}
+              exit={{ opacity: 0, scale: 2 }}
+              className="pointer-events-none absolute inset-0 z-[60] flex items-center justify-center mix-blend-screen"
+            >
+              <div className="absolute inset-0 bg-gradient-to-tr from-pink-500/30 via-purple-500/30 to-yellow-500/30 animate-pulse" />
+              <motion.div
+                animate={{
+                  scale: [1, 2.5, 4],
+                  rotate: [0, -15, 15, 0],
+                  opacity: [1, 0.8, 0]
+                }}
+                transition={{ duration: 1.2, ease: "easeOut" }}
+                className="text-[150px] drop-shadow-[0_0_50px_rgba(255,255,255,0.8)]"
+              >
+                {interactionEffect.emoji}
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {/* Highlight Overlay */}
         <AnimatePresence>
           {activeHighlight && (
             <motion.div
-              initial={{ opacity: 0, y: 50, scale: 0.9 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 20, scale: 0.9 }}
-              className="absolute left-4 bottom-32 z-50 max-w-[280px]"
+              initial={{ opacity: 0, x: -50, scale: 0.9 }}
+              animate={{ opacity: 1, x: 0, scale: 1 }}
+              exit={{ opacity: 0, x: -20, scale: 0.9 }}
+              className="absolute left-4 top-1/2 -translate-y-1/2 z-50 max-w-[280px]"
             >
-              <GlassCard className="p-4 border-rose-gold/30 flex flex-col gap-3">
-                <div className="flex items-start gap-3">
-                  <span className="text-2xl">{JSON.parse(activeHighlight.component_json || '{}').emoji || '✨'}</span>
-                  <p className="text-sm leading-snug">{activeHighlight.content}</p>
+              <GlassCard className="p-6 border-rose-gold/30 flex flex-col gap-4 shadow-[0_0_30px_rgba(183,110,121,0.2)]">
+                <div className="flex flex-col gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="text-3xl animate-bounce">{JSON.parse(activeHighlight.component_json || '{}').emoji || '✨'}</span>
+                    <span className="text-[10px] uppercase tracking-[0.2em] font-bold text-rose-gold/80">Highlight</span>
+                  </div>
+                  <p className="text-base font-medium leading-relaxed text-white/90">{activeHighlight.content}</p>
                 </div>
                 <button 
                   onClick={handleInteract}
-                  className="w-full py-2 bg-rose-gold/80 hover:bg-rose-gold text-white rounded-lg text-sm font-medium transition-colors backdrop-blur-md"
+                  className="w-full py-3 bg-gradient-to-r from-rose-gold to-rose-gold/80 hover:from-rose-gold/90 hover:to-rose-gold text-white rounded-xl text-sm font-bold transition-all shadow-lg active:scale-95"
                 >
                   {JSON.parse(activeHighlight.component_json || '{}').label || 'Interact'}
                 </button>
@@ -173,6 +266,14 @@ export const Player = () => {
             </motion.div>
           )}
         </AnimatePresence>
+
+        {/* Comments Drawer */}
+        <CommentsDrawer 
+          isOpen={isCommentsOpen} 
+          onClose={() => setIsCommentsOpen(false)} 
+          videoId={video.id} 
+          userId={userId} 
+        />
 
         {/* Branch Point Overlay */}
         <AnimatePresence>

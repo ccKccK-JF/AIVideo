@@ -18,12 +18,12 @@ func (a *API) Register(c *gin.Context) {
 		Nickname string `json:"nickname"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
-		a.Fail(c, errcode.ParamError, "请填写用户名和密�?)
+		a.Fail(c, errcode.ParamError, "请填写用户名和密码")
 		return
 	}
 	req.Username = strings.TrimSpace(req.Username)
 	if utf8.RuneCountInString(req.Username) < 3 || utf8.RuneCountInString(req.Password) < 6 {
-		a.Fail(c, errcode.ParamError, "用户名至�?位，密码至少6�?)
+		a.Fail(c, errcode.ParamError, "用户名至少3位，密码至少6位")
 		return
 	}
 	if _, err := a.Store.GetUserByUsername(req.Username); err == nil {

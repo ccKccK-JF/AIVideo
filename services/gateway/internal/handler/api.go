@@ -60,7 +60,7 @@ func (a *API) ListVideos(c *gin.Context) {
 	for _, v := range list {
 		ep, err := a.Store.FirstEpisodeByVideo(v.ID)
 		if err != nil || ep.AnalysisStatus != "ready" {
-			// 如果第一集还没分析完或�?AIGC 还没生成完，不展示在广场
+			// 如果第一集还没分析完成或者 AIGC 还没生成完，不展示在广场
 			continue
 		}
 
@@ -102,7 +102,7 @@ func (a *API) GetVideo(c *gin.Context) {
 	a.OK(c, v)
 }
 
-// UploadVideo 保留兼容，实际走需登录�?UploadVideoAuth
+// UploadVideo 保留兼容，实际走需登录的 UploadVideoAuth
 func (a *API) UploadVideo(c *gin.Context) {
 	a.UploadVideoAuth(c)
 }
@@ -119,11 +119,6 @@ func (a *API) ListHighlights(c *gin.Context) {
 		return
 	}
 	ctx := c.Request.Context()
-	for i := range list {
-		cnt, _ := a.Interaction.GetCount(ctx, list[i].ID)
-		list[i].Content = list[i].Content
-		_ = cnt
-	}
 	type hlResp struct {
 		model.Highlight
 		TotalCount int64 `json:"total_count"`
@@ -301,7 +296,7 @@ func (a *API) LikeGenerated(c *gin.Context) {
 	}
 	has, _ := a.Store.HasLike(id, userID)
 	if has {
-		a.Fail(c, errcode.ParamError, "已点�?)
+		a.Fail(c, errcode.ParamError, "已经点赞")
 		return
 	}
 	if err := a.Store.AddLike(id, userID); err != nil {
@@ -419,7 +414,7 @@ func (a *API) LikeVideo(c *gin.Context) {
 	}
 	has, _ := a.Store.HasVideoLike(id, userID)
 	if has {
-		a.Fail(c, errcode.ParamError, "已点�?)
+		a.Fail(c, errcode.ParamError, "已经点赞")
 		return
 	}
 	if err := a.Store.AddVideoLike(id, userID); err != nil {

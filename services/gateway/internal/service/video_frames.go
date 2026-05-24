@@ -8,7 +8,8 @@ import (
 	"path/filepath"
 )
 
-// extractFrameJPEGs 按进度百分比抽帧，最�?maxFrames �?func extractFrameJPEGs(videoPath string, durationSec int, percents []float64, maxFrames int) ([]string, error) {
+// extractFrameJPEGs 按进度百分比抽帧，最多 maxFrames 张
+func extractFrameJPEGs(videoPath string, durationSec int, percents []float64, maxFrames int) ([]string, error) {
 	if durationSec <= 0 {
 		durationSec = 60
 	}

@@ -2,7 +2,34 @@ import axios from 'axios';
 
 const api = axios.create({
   baseURL: 'http://localhost:8080/api/v1',
-  timeout: 10000,
+  timeout: 30000,
+});
+
+const sanitizeToken = (token: string | null) => {
+  if (!token) return '';
+  if (token.startsWith('"') && token.endsWith('"')) {
+    return token.slice(1, -1);
+  }
+  return token;
+};
+
+export const clearStoredAuth = () => {
+  localStorage.removeItem('user');
+  localStorage.removeItem('token');
+};
+
+export const getStoredToken = () => sanitizeToken(localStorage.getItem('token'));
+
+// Add a request interceptor to include the token
+api.interceptors.request.use((config) => {
+  const token = getStoredToken();
+  if (token) {
+    config.headers.Authorization = `Bearer ${token}`;
+    config.headers.Token = token; // Support both Token and Authorization headers
+  }
+  return config;
+}, (error) => {
+  return Promise.reject(error);
 });
 
 export interface Video {
@@ -14,6 +41,7 @@ export interface Video {
   like_count: number;
   comment_count: number;
   episode_id?: number;
+  analysis_status?: string;
 }
 
 export interface Highlight {
@@ -32,9 +60,79 @@ export interface BranchPoint {
   prompt_hint?: string;
 }
 
+export interface VideoComment {
+  id: number;
+  user_id: string;
+  body: string;
+  created_at: string;
+}
+
 export const fetchVideos = async (): Promise<Video[]> => {
   const res = await api.get('/videos');
   return res.data.data;
+};
+
+export const likeVideo = async (videoId: number, userId: string) => {
+  const res = await api.post(`/videos/${videoId}/like?user_id=${userId}`);
+  return res.data;
+};
+
+export const unlikeVideo = async (videoId: number, userId: string) => {
+  const res = await api.delete(`/videos/${videoId}/like?user_id=${userId}`);
+  return res.data;
+};
+
+export const fetchComments = async (videoId: number): Promise<VideoComment[]> => {
+  const res = await api.get(`/videos/${videoId}/comments`);
+  return res.data.data;
+};
+
+export const addComment = async (videoId: number, userId: string, body: string) => {
+  const res = await api.post(`/videos/${videoId}/comments`, {
+    user_id: userId,
+    body,
+  });
+  return res.data;
+};
+
+export const ensureAuthenticated = async () => {
+  const token = getStoredToken();
+  if (!token) {
+    throw new Error('请先重新登录，再上传大文件。');
+  }
+
+  const res = await api.get('/auth/me');
+  const data = res.data;
+  if (!data || (data.code !== 0 && data.code !== 200)) {
+    throw new Error(data?.msg || '登录状态已失效，请重新登录。');
+  }
+  return data.data;
+};
+
+export const uploadVideo = async (title: string, file: File) => {
+  const formData = new FormData();
+  formData.append('title', title);
+  formData.append('video', file);
+  
+  const token = getStoredToken();
+
+  const res = await fetch('http://localhost:8080/api/v1/videos/upload', {
+    method: 'POST',
+    headers: {
+      'Authorization': `Bearer ${token}`,
+      'Token': token
+    },
+    body: formData
+  });
+  
+  const data = await res.json();
+  if (!res.ok || (data.code !== 0 && data.code !== 200)) {
+    if ((data.msg || '').toLowerCase().includes('unauthorized')) {
+      clearStoredAuth();
+    }
+    throw new Error(data.msg || 'Upload failed');
+  }
+  return data;
 };
 
 export const fetchHighlights = async (episodeId: number): Promise<Highlight[]> => {
@@ -43,7 +141,7 @@ export const fetchHighlights = async (episodeId: number): Promise<Highlight[]> =
 };
 
 export const fetchBranchPoints = async (episodeId: number): Promise<BranchPoint[]> => {
-  const res = await api.get(`/episodes/${episodeId}/branch_points`);
+  const res = await api.get(`/episodes/${episodeId}/branch-points`);
   return res.data.data;
 };
 

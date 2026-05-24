@@ -44,6 +44,7 @@ type BranchPoint struct {
 	TriggerType   string `gorm:"size:32" json:"trigger_type"`
 	TimePointMs   int    `json:"time_point_ms"`
 	OptionsJSON   string `gorm:"type:text" json:"options_json"`
+	MappingJSON   string `gorm:"type:text" json:"mapping_json"`
 	PromptHint    string `gorm:"size:256" json:"prompt_hint"`
 }
 
@@ -56,6 +57,7 @@ type GeneratedContent struct {
 	InputChoice   string    `gorm:"size:64" json:"input_choice"`
 	Title         string    `gorm:"size:128" json:"title"`
 	ContentBody   string    `gorm:"type:text" json:"content_body"`
+	VideoURL      string    `gorm:"size:512" json:"video_url"`
 	LikeCount     int       `json:"like_count"`
 	CommentCount  int       `json:"comment_count"`
 	CreatedAt     time.Time `json:"created_at"`
