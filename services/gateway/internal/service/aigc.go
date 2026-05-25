@@ -4,13 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os/exec"
 	"strings"
 	"sync"
 	"time"
 
+	"shortvideo/pkg/logger"
 	"shortvideo/services/gateway/internal/model"
 	"shortvideo/services/gateway/internal/store"
-	"shortvideo/pkg/logger"
+
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
@@ -114,11 +116,11 @@ func (s *AIGCService) PreGenerateForBranch(episodeID uint, bp *model.BranchPoint
 					if err == nil && ep.VideoURL != "" {
 						// 构造编辑提示词：根据剧情摘要和用户选择进行视频重塑
 						prompt := fmt.Sprintf("根据以下剧情进行视频编辑：用户选择了「%s」，剧情概要为：%s。请保持角色一致性，增强视觉冲击力。", choice, body)
-						
+
 						// 注意：由于百炼 API 是异步且耗时的，这里会阻塞该协程直到完成
 						ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 						defer cancel()
-						
+
 						genURL, err := s.bailian.EditVideo(ctx, ep.VideoURL, prompt)
 						if err == nil {
 							videoURL = genURL
@@ -129,10 +131,45 @@ func (s *AIGCService) PreGenerateForBranch(episodeID uint, bp *model.BranchPoint
 					}
 				}
 
-				// 如果 AI 生成失败或未配置，则回退到模拟逻辑
+				// 如果 AI 生成失败或未配置，则回退到模拟逻辑 (通过 ffmpeg 本地处理视频)
 				if videoURL == "" {
-					time.Sleep(10 * time.Second)
-					videoURL = fmt.Sprintf("/uploads/ai_gen_%d_%d.mp4", bp.ID, time.Now().Unix())
+					ep, err := s.store.GetEpisode(episodeID)
+					if err == nil && ep.LocalPath != "" {
+						// 使用 FFmpeg 模拟视频修改：加速、灰度等
+						outFile := fmt.Sprintf("uploads/ai_gen_%d_%d.mp4", bp.ID, time.Now().UnixNano())
+
+						// 根据选项内容或 AI 意图决定滤镜效果，让效果更夸张显眼
+						filter := ""
+						c := choice
+						if strings.Contains(c, "冲") || strings.Contains(c, "打") || strings.Contains(c, "公道") || strings.Contains(c, "反击") {
+							// 激烈/热血：大幅加速 + 高对比度 + 暖色调
+							filter = "[0:v]setpts=0.5*PTS,eq=contrast=1.7:brightness=0.1,colorlevels=rmax=1.0:gmax=0.9:bmax=0.8[v];[0:a]atempo=2.0[a]"
+						} else if strings.Contains(c, "安抚") || strings.Contains(c, "盘点") || strings.Contains(c, "思考") || strings.Contains(c, "家") {
+							// 冷静/柔和：减速 + 稍微模糊 + 蓝冷色调
+							filter = "[0:v]setpts=1.5*PTS,boxblur=1:1,colorlevels=rmax=0.8:gmax=0.9:bmax=1.0[v];[0:a]atempo=0.75[a]"
+						} else if strings.Contains(c, "晕倒") || strings.Contains(c, "讹诈") || strings.Contains(c, "坏") {
+							// 阴暗/悬疑：变灰 + 极慢 + 边缘阴影
+							filter = "[0:v]setpts=2.0*PTS,hue=s=0,vignette=angle=0.5[v];[0:a]atempo=0.5[a]"
+						} else {
+							// 默认：明显加速 + 锐化
+							filter = "[0:v]setpts=0.75*PTS,unsharp=5:5:1.0:5:5:0.0[v];[0:a]atempo=1.33[a]"
+						}
+
+						// 使用 ultrafast 提高处理速度，并添加进度日志
+						cmd := exec.Command("ffmpeg", "-y", "-i", ep.LocalPath, "-preset", "ultrafast", "-filter_complex", filter, "-map", "[v]", "-map", "[a]", outFile)
+						if err := cmd.Run(); err == nil {
+							videoURL = "/" + outFile
+							logger.L().Info("FFmpeg fallback processing success", zap.String("url", videoURL))
+						} else {
+							logger.L().Error("FFmpeg fallback failed", zap.Error(err))
+						}
+					}
+
+					// 如果 FFmpeg 也失败，则用回退占位符
+					if videoURL == "" {
+						time.Sleep(2 * time.Second)
+						videoURL = fmt.Sprintf("/uploads/ai_gen_%d_%d.mp4", bp.ID, time.Now().Unix())
+					}
 				}
 
 				newEp := &model.Episode{
@@ -159,11 +196,11 @@ func (s *AIGCService) PreGenerateForBranch(episodeID uint, bp *model.BranchPoint
 					raw, _ := json.Marshal(mapping)
 					return tx.Model(&model.BranchPoint{}).Where("id = ?", bp.ID).Update("mapping_json", string(raw)).Error
 				})
-				
+
 				logger.L().Info("AI branch video pre-generated", zap.Uint("bp_id", bp.ID), zap.String("choice", choice))
 			}(opt)
 		}
-		
+
 		wg.Wait()
 		s.store.SetEpisodeAnalysis(episodeID, "ready", "", 0)
 		logger.L().Info("All AI branches ready, video published to square", zap.Uint("episode_id", episodeID))

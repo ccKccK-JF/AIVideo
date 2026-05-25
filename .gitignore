@@ -21,3 +21,8 @@ captures/
 bin/
 vendor/
 
+# Local Assets
+uploads/
+*.mp4
+*.txt
+

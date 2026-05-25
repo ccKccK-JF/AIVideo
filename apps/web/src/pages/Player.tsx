@@ -30,6 +30,51 @@ export const Player = () => {
   const [showPlotSummary, setShowPlotSummary] = useState(false);
   const [interactionEffect, setInteractionEffect] = useState<{ active: boolean, type: string, emoji: string } | null>(null);
 
+  // Initialize Web Audio context for sound effects
+  const playSoundEffect = (type: string) => {
+    try {
+      const audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
+      const oscillator = audioCtx.createOscillator();
+      const gainNode = audioCtx.createGain();
+
+      oscillator.connect(gainNode);
+      gainNode.connect(audioCtx.destination);
+
+      const now = audioCtx.currentTime;
+      
+      // Dynamic synth sounds based on interaction type
+      if (type === 'surprise' || type === 'shock') {
+        oscillator.type = 'sawtooth';
+        oscillator.frequency.setValueAtTime(800, now);
+        oscillator.frequency.exponentialRampToValueAtTime(100, now + 0.5);
+        gainNode.gain.setValueAtTime(0.5, now);
+        gainNode.gain.exponentialRampToValueAtTime(0.01, now + 0.5);
+        oscillator.start(now);
+        oscillator.stop(now + 0.5);
+      } else if (type === 'like' || type === 'fire') {
+        oscillator.type = 'sine';
+        oscillator.frequency.setValueAtTime(400, now);
+        oscillator.frequency.linearRampToValueAtTime(800, now + 0.1);
+        gainNode.gain.setValueAtTime(0, now);
+        gainNode.gain.linearRampToValueAtTime(0.5, now + 0.05);
+        gainNode.gain.exponentialRampToValueAtTime(0.01, now + 0.3);
+        oscillator.start(now);
+        oscillator.stop(now + 0.3);
+      } else {
+        // Magical sparkle sound
+        oscillator.type = 'triangle';
+        oscillator.frequency.setValueAtTime(600, now);
+        oscillator.frequency.exponentialRampToValueAtTime(1200, now + 0.2);
+        gainNode.gain.setValueAtTime(0.3, now);
+        gainNode.gain.exponentialRampToValueAtTime(0.01, now + 0.4);
+        oscillator.start(now);
+        oscillator.stop(now + 0.4);
+      }
+    } catch (e) {
+      console.error('AudioContext error:', e);
+    }
+  };
+
   // Fetch interaction data
   useEffect(() => {
     if (!video?.episode_id) return;
@@ -86,6 +131,7 @@ export const Player = () => {
       const emoji = JSON.parse(activeHighlight.component_json || '{}').emoji || '✨';
       
       setInteractionEffect({ active: true, type: hlType, emoji });
+      playSoundEffect(hlType);
       
       if (videoRef.current) {
         // Speed changes based on type (or default to burst speed)
