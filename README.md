@@ -8,7 +8,7 @@
 ## 核心功能
 - **全自动 AI 剧情管线**：视频上传后，后端自动调用 FFmpeg 抽帧，并接入火山引擎大模型进行多模态视觉理解。
 - **高光时刻与动态倍速特效**：AI 会在剧情高潮、反转或打斗处密集标记 8~15 个互动点。用户点击互动时，触发震撼的 3D 粒子特效、屏幕滤镜爆发，以及子弹时间（0.5x 慢动作）或高燃狂暴（1.5x 快进）的动态倍速体验。
-- **AIGC 剧情分支**：在视频末尾或关键转折点，系统会弹出“命运十字路口（Crossroads）”。根据用户的选择，AI 实时生成后续剧情摘要和分支视频，并无缝切换播放。
+- **AIGC 剧情分支**：在视频末尾或关键转折点，系统会弹出“命运十字路口（Crossroads）”。根据用户的选择，系统接入 **阿里百炼 Wan2.1 视频编辑模型**，实时生成后续剧情摘要和分支视频，并无缝切换播放。
 - **现代轻奢风 Web 前端**：基于 React 18 + TailwindCSS + Framer Motion 打造。拥有纯粹的沉浸式播放器、毛玻璃抽屉评论区以及流畅的过渡动画。
 - **社交闭环**：完整的 JWT 用户认证系统、视频点赞持久化、实时评论拉取。
 - **高性能微服务架构**：Go 语言打造的五大微服务（Gateway, AIGC, Highlight, Interaction, Short-Video），引入 Redis 缓存防击穿，支持 Docker Compose 一键部署。
@@ -56,6 +56,8 @@ VOLC_ARK_API_KEY=你的火山引擎API_KEY
 VOLC_ARK_MODEL=你的火山引擎推理接入点ID
 OPENAI_BASE_URL=https://ark.cn-beijing.volces.com/api/v3
 JWT_SECRET=your-custom-secret-key
+BAILIAN_API_KEY=你的阿里百炼API_KEY
+BAILIAN_VIDEO_MODEL=wan2.1-video-edit-720p
 ```
 
 ### 3. 启动后端微服务集群

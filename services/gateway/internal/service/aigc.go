@@ -16,14 +16,16 @@ import (
 )
 
 type AIGCService struct {
-	store *store.Store
-	llm   *VolcLLM
+	store   *store.Store
+	llm     *VolcLLM
+	bailian *BailianVideoService
 }
 
 func NewAIGCService(st *store.Store) *AIGCService {
 	return &AIGCService{
-		store: st,
-		llm:   NewVolcLLMFromEnv(),
+		store:   st,
+		llm:     NewVolcLLMFromEnv(),
+		bailian: NewBailianVideoService(),
 	}
 }
 
@@ -104,14 +106,39 @@ func (s *AIGCService) PreGenerateForBranch(episodeID uint, bp *model.BranchPoint
 			go func(choice string) {
 				defer wg.Done()
 				body, _ := s.buildStory(context.Background(), "预生成剧情", choice, "让剧情充满张力", nil)
-				time.Sleep(15 * time.Second) 
-				
-				mockVideoURL := fmt.Sprintf("/uploads/ai_gen_%d_%d.mp4", bp.ID, time.Now().Unix())
-				
+
+				// 优先使用阿里百炼 Wan2.1 进行视频编辑
+				videoURL := ""
+				if s.bailian.Enabled() {
+					ep, err := s.store.GetEpisode(episodeID)
+					if err == nil && ep.VideoURL != "" {
+						// 构造编辑提示词：根据剧情摘要和用户选择进行视频重塑
+						prompt := fmt.Sprintf("根据以下剧情进行视频编辑：用户选择了「%s」，剧情概要为：%s。请保持角色一致性，增强视觉冲击力。", choice, body)
+						
+						// 注意：由于百炼 API 是异步且耗时的，这里会阻塞该协程直到完成
+						ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+						defer cancel()
+						
+						genURL, err := s.bailian.EditVideo(ctx, ep.VideoURL, prompt)
+						if err == nil {
+							videoURL = genURL
+							logger.L().Info("Alibaba Bailian video generated successfully", zap.String("url", videoURL))
+						} else {
+							logger.L().Error("Bailian video generation failed", zap.Error(err))
+						}
+					}
+				}
+
+				// 如果 AI 生成失败或未配置，则回退到模拟逻辑
+				if videoURL == "" {
+					time.Sleep(10 * time.Second)
+					videoURL = fmt.Sprintf("/uploads/ai_gen_%d_%d.mp4", bp.ID, time.Now().Unix())
+				}
+
 				newEp := &model.Episode{
 					VideoID:        0,
 					Title:          fmt.Sprintf("分支: %s", choice),
-					VideoURL:       mockVideoURL,
+					VideoURL:       videoURL,
 					PlotSummary:    body,
 					AnalysisStatus: "ready",
 				}
