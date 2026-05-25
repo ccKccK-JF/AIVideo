@@ -11,6 +11,7 @@ import (
 	"shortvideo/pkg/auth"
 	"shortvideo/pkg/errcode"
 	"shortvideo/pkg/logger"
+	"shortvideo/pkg/redis"
 	"shortvideo/services/gateway/internal/middleware"
 	"shortvideo/services/gateway/internal/model"
 	"shortvideo/services/gateway/internal/store"
@@ -91,7 +92,50 @@ func (a *API) DeleteVideo(c *gin.Context) {
 		a.Fail(c, errcode.DBError, "删除失败")
 		return
 	}
+	// 清除广场视频列表缓存
+	redis.Get().Del(c.Request.Context(), "cache:videos:list")
 	a.OK(c, gin.H{"deleted": true, "id": id})
+}
+
+// UpdateVideoAuth 更新视频信息
+func (a *API) UpdateVideoAuth(c *gin.Context) {
+	u, ok := middleware.GetUser(c)
+	if !ok {
+		a.Fail(c, errcode.Unauthorized, "请先登录")
+		return
+	}
+	id, err := store.ParseUintID(c.Param("id"))
+	if err != nil {
+		a.Fail(c, errcode.ParamError, "")
+		return
+	}
+	var req struct {
+		Title string `json:"title"`
+		Desc  string `json:"desc"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		a.Fail(c, errcode.ParamError, "")
+		return
+	}
+
+	v, err := a.Store.GetVideo(id)
+	if err != nil {
+		a.Fail(c, errcode.VideoNotFound, "")
+		return
+	}
+	if v.UserID != u.ID {
+		a.Fail(c, errcode.Unauthorized, "无权修改该视频")
+		return
+	}
+
+	if err := a.Store.UpdateVideoInfo(id, req.Title, req.Desc); err != nil {
+		a.Fail(c, errcode.DBError, "更新失败")
+		return
+	}
+	
+	// 清除广场视频列表缓存
+	redis.Get().Del(c.Request.Context(), "cache:videos:list")
+	a.OK(c, gin.H{"updated": true, "id": id})
 }
 
 // UploadVideoAuth 处理带有身份验证的视频上传
@@ -169,7 +213,10 @@ func (a *API) UploadVideoAuth(c *gin.Context) {
 		a.Analyzer.RunAsync(ep.ID, title, savePath)
 	}
 
-	// 8. 返回成功响应
+	// 8. 清除广场视频列表缓存，确保新上传（processing 状态）立即可见
+	redis.Get().Del(c.Request.Context(), "cache:videos:list")
+
+	// 9. 返回成功响应
 	a.OK(c, gin.H{
 		"id": v.ID, "title": v.Title, "cover": v.Cover,
 		"video_url": v.VideoURL, "created_at": v.CreatedAt.Format("2006-01-02 15:04:05"),

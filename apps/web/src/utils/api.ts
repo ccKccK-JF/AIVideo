@@ -72,6 +72,21 @@ export const fetchVideos = async (): Promise<Video[]> => {
   return res.data.data;
 };
 
+export const fetchMyVideos = async (): Promise<Video[]> => {
+  const res = await api.get('/videos/mine');
+  return res.data.data;
+};
+
+export const deleteVideo = async (videoId: number) => {
+  const res = await api.delete(`/videos/${videoId}`);
+  return res.data;
+};
+
+export const updateVideo = async (videoId: number, title: string, desc: string) => {
+  const res = await api.put(`/videos/${videoId}`, { title, desc });
+  return res.data;
+};
+
 export const likeVideo = async (videoId: number, userId: string) => {
   const res = await api.post(`/videos/${videoId}/like?user_id=${userId}`);
   return res.data;

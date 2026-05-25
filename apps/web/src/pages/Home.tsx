@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Play, Plus, User, LogOut } from 'lucide-react';
+import { Play, Plus, User, LogOut, Video as VideoIcon } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { fetchVideos } from '../utils/api';
 import { useStore } from '../store/useStore';
@@ -88,7 +88,18 @@ export const Home = () => {
                       exit={{ opacity: 0, y: 10, scale: 0.95 }}
                       className="absolute right-0 top-full mt-2 w-48 z-50"
                     >
-                      <GlassCard className="p-2 border-white/20 shadow-xl">
+                      <GlassCard className="p-2 border-white/20 shadow-xl flex flex-col gap-1">
+                        <button 
+                          onClick={() => {
+                            setIsUserMenuOpen(false);
+                            navigate('/my-videos');
+                          }}
+                          className="w-full flex items-center gap-3 px-4 py-3 text-sm text-white/80 hover:text-white hover:bg-white/10 rounded-xl transition-colors"
+                        >
+                          <VideoIcon className="w-4 h-4" />
+                          My Works
+                        </button>
+                        <div className="h-px bg-white/10 w-full my-1"></div>
                         <button 
                           onClick={() => {
                             logout();

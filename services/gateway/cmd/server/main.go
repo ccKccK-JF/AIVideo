@@ -87,6 +87,7 @@ func main() {
 		v1.GET("/videos", api.ListVideos)                                   // 视频列表（带 Redis 缓存）
 		v1.GET("/videos/mine", middleware.AuthRequired(), api.ListMyVideos) // 我的作品
 		v1.GET("/videos/:id", api.GetVideo)
+		v1.PUT("/videos/:id", middleware.AuthRequired(), api.UpdateVideoAuth)     // 更新视频信息
 		v1.POST("/videos/upload", middleware.AuthRequired(), api.UploadVideoAuth) // 视频上传接口
 		v1.DELETE("/videos/:id", middleware.AuthRequired(), api.DeleteVideo)
 

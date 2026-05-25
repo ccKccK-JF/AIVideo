@@ -172,6 +172,20 @@ func (s *Store) UpdateVideoDesc(videoID uint, desc string) error {
 	return s.DB.Model(&model.Video{}).Where("id = ?", videoID).Update("desc", desc).Error
 }
 
+func (s *Store) UpdateVideoInfo(videoID uint, title, desc string) error {
+	updates := map[string]interface{}{}
+	if title != "" {
+		updates["title"] = title
+	}
+	if desc != "" {
+		updates["desc"] = desc
+	}
+	if len(updates) == 0 {
+		return nil
+	}
+	return s.DB.Model(&model.Video{}).Where("id = ?", videoID).Updates(updates).Error
+}
+
 func (s *Store) DeleteHighlightsByEpisode(episodeID uint) error {
 	return s.DB.Where("episode_id = ?", episodeID).Delete(&model.Highlight{}).Error
 }

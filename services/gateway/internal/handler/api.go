@@ -65,8 +65,8 @@ func (a *API) ListVideos(c *gin.Context) {
 	out := make([]gin.H, 0, len(list))
 	for _, v := range list {
 		ep, err := a.Store.FirstEpisodeByVideo(v.ID)
-		// 仅展示 AI 分析状态为 ready 的视频，确保用户点进去有内容看
-		if err != nil || ep.AnalysisStatus != "ready" {
+		// 展示 ready 或 processing 状态的视频
+		if err != nil || (ep.AnalysisStatus != "ready" && ep.AnalysisStatus != "processing") {
 			continue
 		}
 

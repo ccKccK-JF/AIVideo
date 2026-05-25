@@ -32,7 +32,7 @@ func NewBailianVideoService() *BailianVideoService {
 	return &BailianVideoService{
 		APIKey:  key,
 		Model:   model,
-		BaseURL: "https://dashscope.aliyuncs.com/api/v1/services/aigc/video-generation/video-editing",
+		BaseURL: "https://dashscope.aliyuncs.com/api/v1/services/aigc/video-generation/video-synthesis",
 		Client:  &http.Client{Timeout: 30 * time.Second},
 	}
 }
@@ -41,11 +41,16 @@ func (s *BailianVideoService) Enabled() bool {
 	return s.APIKey != ""
 }
 
+type bailianMedia struct {
+	Type string `json:"type"`
+	URL  string `json:"url"`
+}
+
 type bailianTaskReq struct {
 	Model string `json:"model"`
 	Input struct {
-		VideoURL string `json:"video_url"`
-		Prompt   string `json:"prompt"`
+		Prompt string         `json:"prompt"`
+		Media  []bailianMedia `json:"media"`
 	} `json:"input"`
 }
 
@@ -77,7 +82,7 @@ func (s *BailianVideoService) EditVideo(ctx context.Context, videoURL, prompt st
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
 
-	timeout := time.After(5 * time.Minute)
+	timeout := time.After(10 * time.Minute) // 视频生成较慢，延长超时到 10 分钟
 
 	for {
 		select {
@@ -96,7 +101,7 @@ func (s *BailianVideoService) EditVideo(ctx context.Context, videoURL, prompt st
 			if status == "FAILED" || status == "CANCELED" {
 				return "", fmt.Errorf("bailian video edit task %s", status)
 			}
-			logger.L().Debug("Bailian task still processing", zap.String("task_id", taskID), zap.String("status", status))
+			logger.L().Info("Bailian task still processing", zap.String("task_id", taskID), zap.String("status", status))
 		}
 	}
 }
@@ -105,8 +110,10 @@ func (s *BailianVideoService) submitTask(ctx context.Context, videoURL, prompt s
 	reqBody := bailianTaskReq{
 		Model: s.Model,
 	}
-	reqBody.Input.VideoURL = videoURL
 	reqBody.Input.Prompt = prompt
+	reqBody.Input.Media = []bailianMedia{
+		{Type: "video", URL: videoURL},
+	}
 
 	raw, _ := json.Marshal(reqBody)
 	req, _ := http.NewRequestWithContext(ctx, "POST", s.BaseURL, bytes.NewReader(raw))
