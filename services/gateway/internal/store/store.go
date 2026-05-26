@@ -50,6 +50,7 @@ func autoMigrate(db *gorm.DB) error {
 		&model.ContentLike{},
 		&model.VideoComment{},
 		&model.VideoLike{},
+		&model.Danmaku{},
 	)
 }
 

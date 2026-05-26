@@ -77,6 +77,19 @@ type Comment struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
+// Danmaku 弹幕表
+type Danmaku struct {
+	ID          uint      `gorm:"primaryKey" json:"id"`
+	EpisodeID   uint      `gorm:"index:idx_episode_time" json:"episode_id"`
+	UserID      string    `gorm:"size:64" json:"user_id"`
+	Content     string    `gorm:"size:255" json:"content"`
+	TimePointMs int       `gorm:"index:idx_episode_time" json:"time_point_ms"`
+	Color       string    `gorm:"size:10;default:'#FFFFFF'" json:"color"`
+	Type        int8      `gorm:"default:0" json:"type"` // 0:滚动, 1:顶部, 2:底部
+	CreatedAt   time.Time `json:"created_at"`
+	Status      int8      `gorm:"default:0" json:"status"` // 0:正常, 1:删除/审核中
+}
+
 // ContentLike AIGC 生成内容的点赞记录（防止重复点赞）
 type ContentLike struct {
 	ID        uint      `gorm:"primaryKey"`

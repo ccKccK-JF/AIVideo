@@ -11,12 +11,14 @@ import (
 	"shortvideo/pkg/auth"
 	"shortvideo/pkg/errcode"
 	"shortvideo/pkg/logger"
+	"shortvideo/pkg/oss"
 	"shortvideo/pkg/redis"
 	"shortvideo/services/gateway/internal/middleware"
 	"shortvideo/services/gateway/internal/model"
 	"shortvideo/services/gateway/internal/store"
 
 	"github.com/gin-gonic/gin"
+	"go.uber.org/zap"
 )
 
 func (a *API) videoItem(v model.Video) gin.H {
@@ -172,11 +174,21 @@ func (a *API) UploadVideoAuth(c *gin.Context) {
 	filename := fmt.Sprintf("%d_%d_%s", u.ID, time.Now().Unix(), safeName)
 	savePath := filepath.Join("./uploads", filename)
 
-	// 4. 保存文件到本地磁盘
+	// 4. 保存文件到本地磁盘 (保留本地副本用于帧提取等本地分析)
 	if err := c.SaveUploadedFile(file, savePath); err != nil {
 		logger.L().Error("SaveUploadedFile error: " + err.Error())
 		a.Fail(c, errcode.InternalServer, "保存视频失败")
 		return
+	}
+
+	// 4.1 尝试上传到公网 OSS (为了让百炼等外部 AI 服务能够下载)
+	videoURL := "/uploads/" + filename
+	ossURL, err := oss.UploadFile(c.Request.Context(), file, "videos/"+filename)
+	if err == nil && ossURL != "" {
+		videoURL = ossURL // 上传成功，使用公网 URL
+		logger.L().Info("Video uploaded to OSS", zap.String("url", videoURL))
+	} else {
+		logger.L().Warn("Failed to upload to OSS, fallback to local URL", zap.Error(err))
 	}
 
 	// 5. 数据库记录创建：视频主表
@@ -185,7 +197,7 @@ func (a *API) UploadVideoAuth(c *gin.Context) {
 		Title:     title,
 		Cover:     "https://coresg-normal.trae.ai/api/ide/v1/text_to_image?prompt=" + title + "&image_size=portrait_4_3", // 使用 AI 生成一张封面
 		Episodes:  1,
-		VideoURL:  "/uploads/" + filename,
+		VideoURL:  videoURL,
 		CreatedAt: time.Now(),
 	}
 	if err := a.Store.CreateVideo(v); err != nil {

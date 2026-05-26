@@ -4,6 +4,7 @@ import (
 	"os"
 
 	"shortvideo/pkg/logger"
+	"shortvideo/pkg/oss"
 	"shortvideo/pkg/redis"
 	"shortvideo/pkg/utils"
 	"shortvideo/services/gateway/internal/handler"
@@ -42,6 +43,11 @@ func main() {
 		log.Fatal("redis init failed", zap.Error(err))
 	}
 	defer redis.Close()
+
+	// 3.1 初始化 OSS 客户端
+	if err := oss.Init(); err != nil {
+		log.Warn("oss init failed (local fallback enabled)", zap.Error(err))
+	}
 
 	// 4. 初始化数据库存储层 (GORM + MySQL)
 	st, err := store.NewFromEnv()
@@ -103,6 +109,8 @@ func main() {
 		v1.GET("/episodes/:id/highlights", api.ListHighlights)      // 获取高光互动点
 		v1.GET("/episodes/:id/branch-points", api.ListBranchPoints) // 获取剧情分支点
 		v1.GET("/episodes/:id/recent-interactions", api.EpisodeRecent)
+		v1.GET("/episodes/:id/danmakus", api.ListDanmakus)          // 分段拉取弹幕
+		v1.POST("/episodes/:id/danmakus", api.AddDanmaku)           // 发送弹幕
 
 		// 实时互动接口
 		v1.GET("/highlights/:id/stats", api.HighlightStats)
