@@ -179,4 +179,25 @@ export const generateBranch = async (episodeId: number, branchPointId: number, c
   return res.data.data;
 };
 
+export interface Danmaku {
+  id?: number;
+  user_id: string;
+  content: string;
+  time_point_ms: number;
+  color?: string;
+  type?: number;
+}
+
+export const fetchDanmakus = async (episodeId: number, startMs: number, endMs: number): Promise<Danmaku[]> => {
+  const res = await api.get(`/episodes/${episodeId}/danmakus`, {
+    params: { start_ms: startMs, end_ms: endMs }
+  });
+  return res.data.data;
+};
+
+export const sendDanmaku = async (episodeId: number, danmaku: Danmaku) => {
+  const res = await api.post(`/episodes/${episodeId}/danmakus`, danmaku);
+  return res.data;
+};
+
 export default api;

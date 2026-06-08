@@ -6,6 +6,7 @@ import { fetchHighlights, fetchBranchPoints, interactHighlight, generateBranch, 
 import { useStore } from '../store/useStore';
 import { GlassCard } from '../components/GlassCard';
 import { CommentsDrawer } from '../components/CommentsDrawer';
+import { DanmakuOverlay } from '../components/DanmakuOverlay';
 
 export const Player = () => {
   const { id } = useParams();
@@ -29,6 +30,9 @@ export const Player = () => {
   const [likeCount, setLikeCount] = useState(video?.like_count || 0);
   const [showPlotSummary, setShowPlotSummary] = useState(false);
   const [interactionEffect, setInteractionEffect] = useState<{ active: boolean, type: string, emoji: string } | null>(null);
+  
+  const [currentTimeMs, setCurrentTimeMs] = useState(0);
+  const [isPlaying, setIsPlaying] = useState(true);
 
   // Initialize Web Audio context for sound effects
   const playSoundEffect = (type: string) => {
@@ -81,6 +85,39 @@ export const Player = () => {
     
     fetchHighlights(video.episode_id).then(setHighlights).catch(console.error);
     fetchBranchPoints(video.episode_id).then(setBranchPoints).catch(console.error);
+
+    // Setup WebSocket for realtime interaction broadcasts
+    const ws = new WebSocket(`ws://localhost:8080/ws?room=${video.episode_id}`);
+    ws.onmessage = (event) => {
+      const data = JSON.parse(event.data);
+      if (data.type === 'count_update') {
+        // Someone clicked a highlight, show a subtle background effect or floating emoji
+        const emoji = data.emoji || '✨';
+        
+        // We can create a non-intrusive floating particle effect for other users' clicks
+        const particle = document.createElement('div');
+        particle.innerHTML = emoji;
+        particle.className = 'pointer-events-none fixed z-[55] text-4xl animate-float-up opacity-0 drop-shadow-lg';
+        
+        // Random starting position near the bottom right
+        const startX = window.innerWidth - 100 + (Math.random() * 60 - 30);
+        particle.style.left = `${startX}px`;
+        particle.style.bottom = '150px';
+        
+        document.body.appendChild(particle);
+        
+        // Remove after animation
+        setTimeout(() => {
+          if (document.body.contains(particle)) {
+            document.body.removeChild(particle);
+          }
+        }, 2000);
+      }
+    };
+
+    return () => {
+      ws.close();
+    };
   }, [video]);
 
   const toggleLike = async () => {
@@ -102,7 +139,8 @@ export const Player = () => {
   // Handle time update for interactions
   const handleTimeUpdate = () => {
     if (!videoRef.current || !video?.episode_id) return;
-    const currentMs = videoRef.current.currentTime * 1000;
+    const currentMs = Math.floor(videoRef.current.currentTime * 1000);
+    setCurrentTimeMs(currentMs);
 
     // Check highlights
     const hl = highlights.find(h => Math.abs(h.time_point_ms - currentMs) < 500 && !shownHighlights.has(h.id));
@@ -161,16 +199,19 @@ export const Player = () => {
     if (!activeBranch || !video?.episode_id) return;
     setIsGenerating(true);
     try {
+      // Show loading UI
       const res = await generateBranch(video.episode_id, activeBranch.id, choice, userId);
       if (res.video_url) {
         setVideoUrl(res.video_url);
+        // Play the newly generated content
         if (videoRef.current) {
-          videoRef.current.src = 'http://localhost:8080' + res.video_url;
+          videoRef.current.src = res.video_url.startsWith('http') ? res.video_url : `http://localhost:8080${res.video_url}`;
           videoRef.current.play();
         }
       }
     } catch (err) {
       console.error(err);
+      alert('生成剧情分支失败，请稍后重试');
     } finally {
       setIsGenerating(false);
       setActiveBranch(null);
@@ -203,7 +244,18 @@ export const Player = () => {
           controlsList="nodownload"
           loop={!branchPoints.length}
           onTimeUpdate={handleTimeUpdate}
+          onPlay={() => setIsPlaying(true)}
+          onPause={() => setIsPlaying(false)}
         />
+
+        {/* Danmaku Overlay */}
+        {video.episode_id && (
+          <DanmakuOverlay 
+            episodeId={video.episode_id} 
+            currentTimeMs={currentTimeMs} 
+            isPlaying={isPlaying} 
+          />
+        )}
 
         {/* Side Interactions */}
         <div className="absolute right-4 bottom-32 flex flex-col gap-6 items-center z-40 pointer-events-auto">
