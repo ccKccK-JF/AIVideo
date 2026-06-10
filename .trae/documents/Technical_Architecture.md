@@ -72,15 +72,16 @@ graph TD
 - **协议升级**：处理来自客户端的 `/ws` 握手请求，维护连接池。
 - **路由暴露**：视频上传、获取列表、高光点获取、分支请求。
 
-### 3.2 AIGC 与媒体处理层
-为解决原生模型能力缺失的问题，系统实现了两套双轨并行机制：
-1. **大语言模型层 (LLM Integration)**：
-   - **模型替换**：放弃失效的火山引擎，将 BaseURL 切换至 `https://api.deepseek.com`。
-   - **Prompt Engineering**：系统预埋结构化提示词，强制 DeepSeek 返回包含 `highlights` 和 `branch_point` 的 JSON 数据。
-   - **正则提取**：为了防止大模型输出带有 Markdown 代码块包裹（如 ```json ... ```），使用正则表达式安全提取纯 JSON 内容再反序列化。
-2. **视频生成降级层 (FFmpeg Fallback)**：
-   - 目的：在阿里百炼 Wan2.7 等文生视频模型不可用时，保证业务流转。
-   - 实现：调用本地 `ffmpeg` 的 `filter_complex` 滤镜，对原视频进行**变速 (setpts)、变色 (colorchannelmixer)、模糊 (boxblur)** 等极速处理。这不仅极大地节约了算力，还能实时模拟出剧情的分支变幻效果。
+### 3.2 AI 与大模型集成 (阿里百炼)
+1. **多模态与文本分析**：
+   - 采用兼容 OpenAI 协议的方式调用阿里百炼 API。
+   - 视觉模型：`qwen-vl-max` 处理视频抽帧，分析角色情绪与画面冲击力。
+   - 文本模型：`qwen-plus` 进行高速剧本推理和结构化 JSON（highlights & branches）提取。
+2. **视频生成架构 (Wan2.7 系列)**：
+   - 利用阿里百炼 `wan2.1-video-edit-720p` 实现真正的 Video-to-Video 分支编辑。
+   - 在后台通过协程异步轮询百炼 DashScope 任务状态（约耗时 3-5 分钟）。
+3. **极速降级闭环 (FFmpeg Fallback)**：
+   - 如果视频生成模型超时、未配置或失败，系统会自动降级调用本地 `ffmpeg filter_complex`，利用物理滤镜（如快进、暖色调、黑白化）在 2 秒内极速返回模拟的剧情走向视频，防止前端用户陷入死等。
 
 ### 3.3 存储与基础设施封装 (pkg)
 - **OSS 封装**：引入 `minio-go` SDK 实现标准的 S3 协议对接。支持上传文件至阿里云 OSS 并获取公网访问链接，支持本地文件回退 (`uploads/` 目录)。
