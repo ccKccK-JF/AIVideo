@@ -51,12 +51,12 @@ type aiAnalysisJSON struct {
 }
 
 // RunAsync 异步启动视频分析任务，避免阻塞上传接口
-func (a *VideoAnalyzer) RunAsync(episodeID uint, title, localPath string) {
+func (a *VideoAnalyzer) RunAsync(episodeID uint, title, desc, localPath string) {
 	go func() {
 		defer func() { recover() }() // 异常恢复，防止协程崩溃导致主进程退出
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 		defer cancel()
-		if err := a.Analyze(ctx, episodeID, title, localPath); err != nil {
+		if err := a.Analyze(ctx, episodeID, title, desc, localPath); err != nil {
 			logger.L().Error("video analyze failed", zap.Uint("episode_id", episodeID), zap.Error(err))
 			_ = a.store.SetEpisodeAnalysis(episodeID, "failed", "", 0)
 		}
@@ -64,7 +64,7 @@ func (a *VideoAnalyzer) RunAsync(episodeID uint, title, localPath string) {
 }
 
 // Analyze 执行完整的视频分析流程：状态更新 -> 抽帧 -> AI 分析 -> 结果入库
-func (a *VideoAnalyzer) Analyze(ctx context.Context, episodeID uint, title, localPath string) error {
+func (a *VideoAnalyzer) Analyze(ctx context.Context, episodeID uint, title, desc, localPath string) error {
 	// 1. 更新状态为分析中
 	_ = a.store.SetEpisodeAnalysis(episodeID, "processing", "", 0)
 
@@ -81,10 +81,10 @@ func (a *VideoAnalyzer) Analyze(ctx context.Context, episodeID uint, title, loca
 
 	// 4. 调用 AI：优先使用多模态视觉理解，失败或未开启则降级为纯文本分析
 	if a.llm.Enabled() && err == nil && len(frames) > 0 {
-		result, err = a.analyzeWithVision(ctx, title, duration, frames)
+		result, err = a.analyzeWithVision(ctx, title, desc, duration, frames)
 	}
 	if result == nil {
-		result, err = a.analyzeWithText(ctx, title, duration)
+		result, err = a.analyzeWithText(ctx, title, desc, duration)
 	}
 	if err != nil || result == nil {
 		return fmt.Errorf("AI analysis failed and fallback disabled: %v", err)
@@ -98,8 +98,8 @@ func (a *VideoAnalyzer) Analyze(ctx context.Context, episodeID uint, title, loca
 	return nil
 }
 
-func (a *VideoAnalyzer) analyzeWithVision(ctx context.Context, title string, duration int, frames []string) (*aiAnalysisJSON, error) {
-	system := `你是短剧内容分析专家。根据视频抽帧画面，输出严格 JSON（不要 markdown），格式如：{"summary":"剧情简介50字内","highlights":[{"time_percent":25,"type":"like|love|surprise|fire|burst|shock","content":"高光时刻的具体剧情描述","label":"按钮文案","emoji":"😡"}],"branch_point":{"time_percent":90,"options":["选项1","选项2","选项3"],"prompt_hint":"引导用户输入的提示"}}
+func (a *VideoAnalyzer) analyzeWithVision(ctx context.Context, title, desc string, duration int, frames []string) (*aiAnalysisJSON, error) {
+	system := `你是短剧内容分析专家。根据视频抽帧画面和剧情简介，输出严格 JSON（不要 markdown），格式如：{"summary":"剧情简介50字内","highlights":[{"time_percent":25,"type":"like|love|surprise|fire|burst|shock","content":"高光时刻的具体剧情描述","label":"按钮文案","emoji":"😡"}],"branch_point":{"time_percent":90,"options":["选项1","选项2","选项3"],"prompt_hint":"引导用户输入的提示"}}
 highlights 必须包含至少 8 到 15 个高光点，密集分布在剧情高潮、反转或打斗处。注意 type 字段会触发不同的播放特效，请务必根据剧情节奏准确选择：
 - surprise: 触发 0.5x 慢动作（适合极度震惊、身份揭开、重磅反转）
 - love: 触发 0.8x 柔和慢动作（适合深情对视、告白、温情瞬间）
@@ -108,7 +108,7 @@ highlights 必须包含至少 8 到 15 个高光点，密集分布在剧情高�
 - shock: 触发恐吓特效（适合恐怖、惊吓）
 - like: 普通点赞，无倍速特效。
 请根据剧情跌宕起伏选择合适的 type 和 emoji（如 😱、❤️、😡、🔥、🎉、👍、💥）。time_percent 为 0-100 的整数或小数；branch_point 放在集末。`
-	user := fmt.Sprintf("短剧标题：%s\n视频时长：%d 秒。请仔细分析画面节奏、冲突与情绪高点，准确标记高光时间点，并生成贴合剧情的互动按钮文案和 emoji。", title, duration)
+	user := fmt.Sprintf("短剧标题：%s\n剧情简介：%s\n视频时长：%d 秒。请仔细分析画面节奏、冲突与情绪高点，准确标记高光时间点，并生成贴合剧情的互动按钮文案和 emoji。", title, desc, duration)
 	text, err := a.llm.ChatWithImages(ctx, system, user, frames)
 	if err != nil {
 		return nil, err
@@ -116,7 +116,7 @@ highlights 必须包含至少 8 到 15 个高光点，密集分布在剧情高�
 	return parseAnalysisJSON(text)
 }
 
-func (a *VideoAnalyzer) analyzeWithText(ctx context.Context, title string, duration int) (*aiAnalysisJSON, error) {
+func (a *VideoAnalyzer) analyzeWithText(ctx context.Context, title, desc string, duration int) (*aiAnalysisJSON, error) {
 	if !a.llm.Enabled() {
 		return nil, fmt.Errorf("llm disabled")
 	}
@@ -129,7 +129,7 @@ func (a *VideoAnalyzer) analyzeWithText(ctx context.Context, title string, durat
 - burst: 爆发
 - shock: 恐吓
 - like: 无特效`
-	user := fmt.Sprintf("标题：%s，时长：%d 秒。请设计竖屏短剧高光互动点与结尾分支。", title, duration)
+	user := fmt.Sprintf("标题：%s\n剧情简介：%s\n时长：%d 秒。请设计竖屏短剧高光互动点与结尾分支。", title, desc, duration)
 	text, err := a.llm.Chat(ctx, system, user)
 	if err != nil {
 		return nil, err

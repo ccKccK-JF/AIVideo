@@ -149,6 +149,7 @@ func (a *API) UploadVideoAuth(c *gin.Context) {
 		return
 	}
 	title := c.PostForm("title")
+	desc := c.PostForm("desc")
 
 	// 2. 获取上传的文件
 	file, err := c.FormFile("video")
@@ -195,6 +196,7 @@ func (a *API) UploadVideoAuth(c *gin.Context) {
 	v := &model.Video{
 		UserID:    u.ID,
 		Title:     title,
+		Desc:      desc,
 		Cover:     "https://coresg-normal.trae.ai/api/ide/v1/text_to_image?prompt=" + title + "&image_size=portrait_4_3", // 使用 AI 生成一张封面
 		Episodes:  1,
 		VideoURL:  videoURL,
@@ -222,7 +224,7 @@ func (a *API) UploadVideoAuth(c *gin.Context) {
 
 	// 7. 触发异步 AI 剧情分析任务
 	if a.Analyzer != nil {
-		a.Analyzer.RunAsync(ep.ID, title, savePath)
+		a.Analyzer.RunAsync(ep.ID, title, desc, savePath)
 	}
 
 	// 8. 清除广场视频列表缓存，确保新上传（processing 状态）立即可见

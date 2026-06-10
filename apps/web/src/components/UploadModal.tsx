@@ -16,6 +16,7 @@ interface UploadModalProps {
 export const UploadModal: React.FC<UploadModalProps> = ({ isOpen, onClose, onSuccess, onRequireAuth }) => {
   const { user, logout } = useStore();
   const [title, setTitle] = useState('');
+  const [desc, setDesc] = useState('');
   const [file, setFile] = useState<File | null>(null);
   const [status, setStatus] = useState<'idle' | 'uploading' | 'success' | 'error'>('idle');
   const [error, setError] = useState('');
@@ -28,7 +29,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({ isOpen, onClose, onSuc
 
   const handleUpload = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title || !file) return;
+    if (!title || !desc || !file) return;
 
     if (!user) {
       setError('Please login first to upload videos.');
@@ -40,7 +41,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({ isOpen, onClose, onSuc
 
     try {
       await ensureAuthenticated();
-      await uploadVideo(title, file);
+      await uploadVideo(title, desc, file);
       setStatus('success');
       setTimeout(() => {
         onSuccess();
@@ -64,6 +65,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({ isOpen, onClose, onSuc
 
   const reset = () => {
     setTitle('');
+    setDesc('');
     setFile(null);
     setStatus('idle');
     setError('');
@@ -123,6 +125,18 @@ export const UploadModal: React.FC<UploadModalProps> = ({ isOpen, onClose, onSuc
                   </div>
 
                   <div className="space-y-2">
+                    <label className="text-sm font-medium text-white/60 ml-1">Plot Summary (For AI Analysis)</label>
+                    <textarea
+                      required
+                      value={desc}
+                      onChange={(e) => setDesc(e.target.value)}
+                      placeholder="Describe the story briefly so AI can generate accurate highlights and branches..."
+                      rows={3}
+                      className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 focus:outline-none focus:border-rose-gold/50 transition-colors resize-none"
+                    />
+                  </div>
+
+                  <div className="space-y-2">
                     <label className="text-sm font-medium text-white/60 ml-1">Video File</label>
                     <div className="relative group">
                       <input
@@ -152,7 +166,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({ isOpen, onClose, onSuc
 
                   <button
                     type="submit"
-                    disabled={status === 'uploading' || !title || !file}
+                    disabled={status === 'uploading' || !title || !desc || !file}
                     className="w-full py-4 bg-gradient-to-r from-rose-gold to-champagne hover:opacity-90 text-onyx font-bold rounded-xl transition-all shadow-lg flex items-center justify-center gap-2 disabled:opacity-50"
                   >
                     {status === 'uploading' ? (

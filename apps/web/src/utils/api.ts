@@ -139,9 +139,10 @@ export const ensureAuthenticated = async () => {
   return data.data;
 };
 
-export const uploadVideo = async (title: string, file: File) => {
+export const uploadVideo = async (title: string, desc: string, file: File) => {
   const formData = new FormData();
   formData.append('title', title);
+  formData.append('desc', desc);
   formData.append('video', file);
   
   const token = getStoredToken();
