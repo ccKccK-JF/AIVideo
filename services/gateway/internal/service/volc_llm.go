@@ -58,7 +58,32 @@ func NewVolcLLMFromEnv() *VolcLLM {
 	}
 }
 
-// Enabled 检查大模型服务是否已配置并可用
+// NewVisionLLMFromEnv 从环境变量初始化专门的视觉大模型配置
+func NewVisionLLMFromEnv() *VolcLLM {
+	key := strings.TrimSpace(os.Getenv("VISION_API_KEY"))
+	model := strings.TrimSpace(os.Getenv("VISION_MODEL"))
+	base := strings.TrimSpace(os.Getenv("VISION_BASE_URL"))
+
+	if key == "" {
+		return &VolcLLM{} // 未配置视觉模型
+	}
+
+	if base == "" {
+		// 默认使用阿里百炼的 OpenAI 兼容接口
+		base = "https://dashscope.aliyuncs.com/compatible-mode/v1"
+	}
+	if model == "" {
+		model = "qwen-vl-max"
+	}
+	
+	base = strings.TrimRight(base, "/")
+	return &VolcLLM{
+		APIKey:  key,
+		Model:   model,
+		BaseURL: base,
+		Client:  &http.Client{Timeout: 90 * time.Second},
+	}
+}
 func (v *VolcLLM) Enabled() bool {
 	return v.APIKey != ""
 }

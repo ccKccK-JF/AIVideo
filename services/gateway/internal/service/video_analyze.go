@@ -17,14 +17,20 @@ import (
 
 // VideoAnalyzer 视频分析服务：核心业务逻辑类，负责协调 FFmpeg 抽帧、调用大模型并持久化分析结果
 type VideoAnalyzer struct {
-	store *store.Store
-	llm   *VolcLLM
-	aigc  *AIGCService
+	store    *store.Store
+	llm      *VolcLLM
+	visionLLM *VolcLLM
+	aigc     *AIGCService
 }
 
 // NewVideoAnalyzer 创建视频分析服务实例
 func NewVideoAnalyzer(st *store.Store, aigc *AIGCService) *VideoAnalyzer {
-	return &VideoAnalyzer{store: st, llm: NewVolcLLMFromEnv(), aigc: aigc}
+	return &VideoAnalyzer{
+		store:     st, 
+		llm:       NewVolcLLMFromEnv(), 
+		visionLLM: NewVisionLLMFromEnv(),
+		aigc:      aigc,
+	}
 }
 
 // aiHighlightDraft 大模型生成的“高光时刻”中间结构
@@ -80,10 +86,15 @@ func (a *VideoAnalyzer) Analyze(ctx context.Context, episodeID uint, title, desc
 	var result *aiAnalysisJSON
 
 	// 4. 调用 AI：优先使用多模态视觉理解，失败或未开启则降级为纯文本分析
-	if a.llm.Enabled() && err == nil && len(frames) > 0 {
+	if a.visionLLM.Enabled() && err == nil && len(frames) > 0 {
+		result, err = a.analyzeWithVision(ctx, title, desc, duration, frames)
+	} else if a.llm.Enabled() && err == nil && len(frames) > 0 {
+		// 如果没有独立配置视觉模型，尝试用主模型当作视觉模型调用
 		result, err = a.analyzeWithVision(ctx, title, desc, duration, frames)
 	}
+
 	if result == nil {
+		logger.L().Info("vision analysis skipped or failed, fallback to text analysis")
 		result, err = a.analyzeWithText(ctx, title, desc, duration)
 	}
 	if err != nil || result == nil {
@@ -109,7 +120,13 @@ highlights 必须包含至少 8 到 15 个高光点，密集分布在剧情高�
 - like: 普通点赞，无倍速特效。
 请根据剧情跌宕起伏选择合适的 type 和 emoji（如 😱、❤️、😡、🔥、🎉、👍、💥）。time_percent 为 0-100 的整数或小数；branch_point 放在集末。`
 	user := fmt.Sprintf("短剧标题：%s\n剧情简介：%s\n视频时长：%d 秒。请仔细分析画面节奏、冲突与情绪高点，准确标记高光时间点，并生成贴合剧情的互动按钮文案和 emoji。", title, desc, duration)
-	text, err := a.llm.ChatWithImages(ctx, system, user, frames)
+	
+	llmToUse := a.visionLLM
+	if !llmToUse.Enabled() {
+		llmToUse = a.llm
+	}
+	
+	text, err := llmToUse.ChatWithImages(ctx, system, user, frames)
 	if err != nil {
 		return nil, err
 	}
