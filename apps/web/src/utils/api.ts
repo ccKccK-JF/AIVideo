@@ -24,6 +24,17 @@ export const clearStoredAuth = () => {
 
 export const getStoredToken = () => sanitizeToken(localStorage.getItem('token'));
 
+const parseJsonResponse = async (res: Response) => {
+  const contentType = res.headers.get('content-type') || '';
+  if (contentType.includes('application/json')) {
+    return res.json();
+  }
+
+  const text = await res.text();
+  const preview = text.replace(/\s+/g, ' ').trim().slice(0, 120);
+  throw new Error(`接口未返回 JSON，实际返回: ${preview || 'empty response'}`);
+};
+
 // Add a request interceptor to include the token
 api.interceptors.request.use((config) => {
   const token = getStoredToken();
@@ -144,7 +155,7 @@ export const uploadVideo = async (title: string, file: File) => {
     body: formData
   });
   
-  const data = await res.json();
+  const data = await parseJsonResponse(res);
   if (!res.ok || (data.code !== 0 && data.code !== 200)) {
     if ((data.msg || '').toLowerCase().includes('unauthorized')) {
       clearStoredAuth();
@@ -174,7 +185,7 @@ export const interactHighlight = async (episodeId: number, highlightId: number, 
 };
 
 export const generateBranch = async (episodeId: number, branchPointId: number, choice: string, userId: string) => {
-  const res = await api.post('/branch/generate', {
+  const res = await api.post('/branches/generate', {
     episode_id: episodeId,
     branch_point_id: branchPointId,
     choice,

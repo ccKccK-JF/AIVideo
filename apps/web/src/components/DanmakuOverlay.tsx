@@ -32,24 +32,28 @@ export const DanmakuOverlay = ({ episodeId, currentTimeMs, isPlaying }: DanmakuO
 
   useEffect(() => {
     // Setup WebSocket
-    ws.current = new WebSocket(`${WS_HOST}/ws?room=${episodeId}`);
+    const wsUrl = `${WS_HOST}/ws?episode_id=${episodeId}`;
+    ws.current = new WebSocket(wsUrl);
     ws.current.onmessage = (event) => {
-      const data = JSON.parse(event.data);
-      if (data.type === 'danmaku_new') {
-        const newD: Danmaku = {
-          id: data.id,
-          user_id: '',
-          content: data.content,
-          time_point_ms: data.time_point_ms,
-          color: data.color,
-          type: data.danmaku_type
-        };
-        // Add to active if it's close to current time (realtime feeling)
-        if (Math.abs(data.time_point_ms - currentTimeMs) < 2000) {
-          spawnDanmaku(newD);
-        } else {
-          setDanmakus(prev => [...prev, newD]);
+      try {
+        const data = JSON.parse(event.data);
+        if (data.type === 'danmaku_new') {
+          const newD: Danmaku = {
+            id: data.id,
+            user_id: '',
+            content: data.content,
+            time_point_ms: data.time_point_ms,
+            color: data.color,
+            type: data.danmaku_type
+          };
+          if (Math.abs(data.time_point_ms - currentTimeMs) < 2000) {
+            spawnDanmaku(newD);
+          } else {
+            setDanmakus(prev => [...prev, newD]);
+          }
         }
+      } catch (e) {
+        console.error('Failed to parse websocket message:', e);
       }
     };
     return () => ws.current?.close();
@@ -62,7 +66,12 @@ export const DanmakuOverlay = ({ episodeId, currentTimeMs, isPlaying }: DanmakuO
       loadedSegments.current.add(segment);
       fetchDanmakus(episodeId, segment * 30000, (segment + 1) * 30000)
         .then(res => {
-          setDanmakus(prev => [...prev, ...res]);
+          // 确保 res 是一个可迭代的数组
+          if (Array.isArray(res)) {
+            setDanmakus(prev => [...prev, ...res]);
+          } else {
+            console.warn('fetchDanmakus did not return an array:', res);
+          }
         })
         .catch(console.error);
     }

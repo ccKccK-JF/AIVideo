@@ -1,57 +1,95 @@
-# React + TypeScript + Vite
+# Web 前端说明
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+`apps/web` 是互动短剧平台的 React Web 客户端。
 
-Currently, two official plugins are available:
+## 功能范围
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Babel](https://babeljs.io/) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+- 首页短剧列表展示
+- 登录 / 注册弹窗
+- 视频上传入口
+- 沉浸式播放页
+- 高光互动卡片
+- 剧情分支弹层
+- 评论抽屉
+- 弹幕浮层与实时同步
 
-## Expanding the ESLint configuration
+## 技术栈
 
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
+- React 18
+- TypeScript
+- Vite
+- Tailwind CSS
+- Framer Motion
+- Zustand
+- Axios
 
-```js
-export default tseslint.config({
-  extends: [
-    // Remove ...tseslint.configs.recommended and replace with this
-    ...tseslint.configs.recommendedTypeChecked,
-    // Alternatively, use this for stricter rules
-    ...tseslint.configs.strictTypeChecked,
-    // Optionally, add this for stylistic rules
-    ...tseslint.configs.stylisticTypeChecked,
-  ],
-  languageOptions: {
-    // other options...
-    parserOptions: {
-      project: ['./tsconfig.node.json', './tsconfig.app.json'],
-      tsconfigRootDir: import.meta.dirname,
-    },
-  },
-})
+## 本地开发
+
+```bash
+cd apps/web
+npm install
+npm run dev
 ```
 
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
+默认访问地址：
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
-
-export default tseslint.config({
-  extends: [
-    // other configs...
-    // Enable lint rules for React
-    reactX.configs['recommended-typescript'],
-    // Enable lint rules for React DOM
-    reactDom.configs.recommended,
-  ],
-  languageOptions: {
-    // other options...
-    parserOptions: {
-      project: ['./tsconfig.node.json', './tsconfig.app.json'],
-      tsconfigRootDir: import.meta.dirname,
-    },
-  },
-})
+```text
+http://localhost:5173
 ```
+
+## 生产构建
+
+```bash
+cd apps/web
+npm run build
+```
+
+## 环境变量
+
+前端支持以下变量：
+
+```env
+VITE_API_BASE_URL=/api/v1
+VITE_API_HOST=
+VITE_WS_HOST=
+```
+
+说明：
+
+- 在 Docker 生产环境中，推荐使用相对路径 `/api/v1`
+- `VITE_API_HOST` 用于拼接视频文件地址
+- `VITE_WS_HOST` 用于 WebSocket 连接
+
+## 关键文件
+
+- `src/pages/Home.tsx`：首页短剧列表
+- `src/pages/Player.tsx`：播放器页、高光互动、剧情分支
+- `src/components/DanmakuOverlay.tsx`：弹幕浮层
+- `src/components/CommentsDrawer.tsx`：评论抽屉
+- `src/utils/api.ts`：统一接口层
+- `src/store/useStore.ts`：用户与视频状态
+
+## 已修复问题
+
+### 1. Tailwind 构建顺序
+
+`src/index.css` 已按正确顺序声明：
+
+```css
+@import ...;
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+```
+
+### 2. 剧情分支接口路径
+
+前端现已统一使用：
+
+```text
+POST /api/v1/branches/generate
+```
+
+### 3. 非 JSON 响应保护
+
+上传接口已增加 `content-type` 判断，避免把 HTML 错误页直接当成 JSON 解析。

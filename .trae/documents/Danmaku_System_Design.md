@@ -1,105 +1,90 @@
 # 弹幕系统设计方案 (Danmaku System Design)
 
-## 1. 业务需求分析
-短视频/互动视频播放过程中，用户需要实时发送和观看弹幕。
-核心特点：
-- **高并发写**：热门视频同时会有大量用户发送弹幕。
-- **高并发读**：大量用户同时拉取某一个时间段的弹幕。
-- **时间轴匹配**：弹幕必须与视频播放的时间戳（TimePoint）严格对齐。
-- **低延迟/实时性**：用户发出的弹幕应能较快展示在其他正在观看同一视频进度的用户屏幕上。
+## 1. 业务目标
 
-## 2. 核心架构设计
+弹幕系统用于支撑短剧播放过程中的实时文字互动，需要同时满足高并发读写、低延迟同步以及与视频播放轴的完美契合：
 
-### 2.1 整体架构
-弹幕系统采用 **“异步削峰 + 读写分离 + 本地缓存”** 的架构思想。
-- **写链路（发弹幕）**：Client -> Gateway -> MQ (Kafka/Redis Stream) -> Consumer -> DB + Cache
-- **读链路（拉取弹幕）**：Client -> Gateway -> Cache (Redis) -> DB
+- **按时间轴精确展示**：与视频播放进度（currentTime）强绑定。
+- **低延迟实时发送**：发送后，毫秒级广播给同一视频的其他观看者。
+- **分段拉取 (Lazy Loading)**：避免打开视频时一次性加载数万条弹幕导致内存溢出。
+- **播放器状态联动**：与播放器的暂停、播放、拖拽、剧情分支切换保持状态一致。
 
-### 2.2 数据模型设计 (DB)
+## 2. 系统架构设计
 
-**表名：`danmakus` (弹幕表)**
-| 字段名 | 类型 | 说明 | 索引 |
-| :--- | :--- | :--- | :--- |
-| id | bigint | 主键 ID (雪花算法/自增) | Primary Key |
-| episode_id | bigint | 所属剧集/视频ID | Index |
-| user_id | varchar | 发送弹幕的用户ID | |
-| content | varchar(255)| 弹幕文本内容 | |
-| time_point_ms | int | 视频中的时间戳(毫秒) | Index |
-| color | varchar(10) | 弹幕颜色 (如 #FFFFFF) | |
-| type | tinyint | 弹幕类型(0:滚动, 1:顶部, 2:底部)| |
-| created_at | datetime | 发送时间 | |
-| status | tinyint | 状态(0:正常, 1:删除/审核中)| |
+### 2.1 整体数据流向
 
-*索引建议*：`idx_episode_time (episode_id, time_point_ms)` 联合索引，用于按视频段落拉取弹幕。
+**写链路（发送弹幕）**：
+`Web Client (Axios) -> Nginx -> Gin Gateway -> MySQL (持久化) -> Redis (加入 ZSet) -> WebSocket Hub (广播) -> 其他 Web Clients`
 
-### 2.3 缓存设计 (Redis)
-由于如果每次播放都查数据库会压垮 DB，采用 Redis ZSet 或 Sorted Set (ZSET) 做缓存。
+**读链路（按需拉取）**：
+`Web Client -> Nginx -> Gin Gateway -> Redis ZSet (按 time_point_ms 范围查) -> (若缓存穿透) MySQL -> Client Buffer`
 
-**结构：`Sorted Set`**
+### 2.2 核心数据模型
+
+表名：`danmakus`
+
+| 字段 | 类型 | 描述 |
+|------|------|------|
+| `id` | bigint | 主键自增 |
+| `episode_id` | bigint | 关联的短剧/剧集 ID |
+| `user_id` | varchar | 发送者标识 |
+| `content` | varchar(255)| 弹幕纯文本内容 |
+| `time_point_ms` | int | 视频播放时间戳 (毫秒) |
+| `color` | varchar(10) | 弹幕颜色 (如 #FFFFFF) |
+| `type` | tinyint | 弹幕类型 (0: 滚动, 1: 顶部, 2: 底部) |
+| `created_at` | datetime | 记录入库时间 |
+
+**数据库索引建议**：
+`idx_episode_time (episode_id, time_point_ms)` —— 加速分段拉取查询。
+
+## 3. Redis 缓存设计
+
+由于弹幕是典型的时间序列数据，使用 Redis 的 **ZSet (有序集合)** 是最佳实践。
+
 - **Key**: `danmaku:ep:{episode_id}`
-- **Score**: `time_point_ms` (视频播放时间戳)
-- **Member**: `JSON String` (包含弹幕 ID, content, color, time_point_ms 等信息)
+- **Score**: `time_point_ms` (利用时间戳打分)
+- **Member**: 序列化后的弹幕 JSON 字符串，例如 `{"id":1,"content":"前方高能","time_point_ms":12000}`。
 
-**优势**：
-利用 `ZRANGEBYSCORE` 命令，可以非常快速地获取 `[start_time, end_time]` 区间内的所有弹幕。
+*查询操作*：使用 `ZRANGEBYSCORE` 极速获取某个时间窗口（如 0~30000 毫秒）内的所有弹幕。
 
-### 2.4 通信协议设计
+## 4. 前端分片加载与渲染策略
 
-#### 2.4.1 WebSocket 实时推送 (适用直播/在线人数极多的放映室)
-通过现有的 `Hub` (在 `gateway/internal/handler/hub_broadcast.go`) 进行房间内广播：
-```json
-{
-  "type": "danmaku",
-  "episode_id": 123,
-  "time_point_ms": 15000,
-  "content": "前方高能！",
-  "color": "#FF0000"
-}
+前端基于 React 组件 `DanmakuOverlay.tsx` 实现，采取以下策略保证性能：
+
+1. **30 秒分片策略**：
+   - 根据视频当前的 `currentTimeMs / 30000` 计算当前所处的 Segment。
+   - 如果该 Segment 未加载，则发起 HTTP 请求 `GET /api/v1/episodes/:id/danmakus?start_ms=X&end_ms=Y` 获取数据。
+2. **防碰撞与轨道维护**：
+   - 维护多条水平轨道 (Tracks)，当一条弹幕进入时，检查当前轨道最后一条弹幕是否已完全移出屏幕边缘。
+   - 若冲突，则向下寻找空闲轨道。
+3. **播放器联动**：
+   - 当 `video.paused` 时，冻结所有 CSS / Framer Motion 动画。
+   - 当用户拖拽进度条时，清空当前屏幕弹幕并重置 Segment 索引。
+
+## 5. WebSocket 实时广播与容错处理
+
+系统通过 WebSocket 进行新弹幕、高光点触发的实时广播。
+
+### 5.1 握手与连接
+前端连接 URL：`ws://<host>/ws?episode_id={id}`
+*(注：此前前端错误传递 `?room=x` 导致后端 400 握手失败，现已修复强制对齐 `episode_id`)*。
+
+### 5.2 容错与防抖设计 (已应用)
+在 `Player.tsx` 接收消息时，网络波动或服务端返回异常可能导致脏数据。前端已加入严格的异常捕获：
+```typescript
+ws.onmessage = (event) => {
+  try {
+    const data = JSON.parse(event.data);
+    // 处理逻辑...
+  } catch (e) {
+    console.error('Failed to parse websocket message:', e);
+  }
+};
 ```
+在拉取弹幕列表赋值给状态时，加入了 `Array.isArray()` 拦截，防止抛出 `TypeError: D is not iterable` 导致 React 渲染树崩溃。
 
-#### 2.4.2 HTTP 分段拉取 (适用点播/普通短视频)
-播放器预加载机制：每隔一定时间（如 30 秒或 1 分钟）请求一次下一个时间段的弹幕数据。
-- **请求**：`GET /api/v1/episodes/:id/danmakus?start_ms=0&end_ms=30000`
-- **响应**：
-```json
-{
-  "code": 0,
-  "data": [
-    {"id": 101, "time_point_ms": 1200, "content": "第一!", "color": "#FFF", "type": 0},
-    {"id": 105, "time_point_ms": 15500, "content": "火钳刘明", "color": "#FFF", "type": 0}
-  ]
-}
-```
+## 6. 后续演进路线
 
-## 3. 关键业务流程
-
-### 3.1 发送弹幕 (Write)
-1. **客户端请求**：通过 HTTP/WS 发送弹幕数据 (含 `episode_id`, `time_point_ms`, `content`)。
-2. **限流防刷**：网关层校验用户频率（IP / UserID 级别），避免恶意刷屏。
-3. **敏感词过滤**：本地字典匹配 / 接入外部审核 API (如阿里盾) 进行异步或同步审核。
-4. **消息队列**：将验证通过的弹幕放入 Redis Stream 或 Kafka 队列。
-5. **消费者入库**：后端 Worker 异步消费 MQ，批量将弹幕写入 MySQL，同时使用 `ZADD` 将数据写入 Redis 缓存。
-6. **实时分发 (可选)**：如果是在线放映厅模式，同时通过 WebSocket 将弹幕推送给正在看该进度的其他用户。
-
-### 3.2 拉取弹幕 (Read)
-1. **预加载**：客户端视频初始化时，拉取 `[0, 60000]` (前60秒) 的弹幕。
-2. **读缓存**：Gateway 收到请求后，先用 `ZRANGEBYSCORE` 查 Redis。
-3. **缓存击穿防护**：
-   - 如果 Redis 有数据，直接返回。
-   - 如果 Redis 无数据（或者 key 过期），加分布式锁，由一个请求去 MySQL 中按照 `episode_id` 查出数据，写入 Redis，再返回。
-4. **动态加载**：播放到 45 秒时，客户端静默拉取 `[60000, 120000]` 的弹幕，拼接在本地播放器引擎的队列中。
-
-## 4. 进阶优化策略 (针对海量数据)
-
-1. **弹幕防重叠与轨道计算**：由前端播放器(如 DPlayer, DanmakuPlayer)处理，后端只负责提供时间戳。
-2. **数据冷热分离**：
-   - 热数据：近 7 天发布或高播放量视频，弹幕常驻 Redis。
-   - 冷数据：Redis 设置 TTL，过期后自动淘汰，查询时从 MySQL 回源。
-3. **弹幕聚合/抽样**：对于千万级播放的视频，某一秒可能存在 1000 条弹幕。服务端在拉取时可以根据客户端设备的密度配置进行抽样（例如每秒最多返回 50 条），防止前端渲染卡顿。
-4. **Protobuf/WebSocket 二进制传输**：替代 JSON，缩小弹幕传输体积，节约带宽成本。
-
-## 5. 后续开发计划建议
-1. 在 `pkg/redis` 增加 ZSet 相关方法封装。
-2. 在 `model` 中增加 `Danmaku` 实体定义。
-3. 在 `handler` 新增 `AddDanmaku` 和 `ListDanmakus` 接口。
-4. 结合当前的高光/互动点(`Hub`)进行 WS 广播联动。
+1. **大流量削峰**：引入 RabbitMQ 或 Kafka，将弹幕的数据库入库操作异步化，提升写吞吐量。
+2. **弹幕审核**：在消息进入 WebSocket Hub 和 MySQL 前，调用外部 AI 内容审核接口过滤敏感词汇。
+3. **智能弹幕防挡**：利用 AI 视觉识别视频中的人物面部，前端渲染时自动避开面部区域（蒙版处理）。

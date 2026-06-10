@@ -76,7 +76,7 @@ func (s *AIGCService) Generate(userID string, episodeID, branchPointID uint, cho
 
 	body, source := s.buildStory(context.Background(), ep.Title, choice, prompt, hlSummary)
 	title := fmt.Sprintf("《%s》· %s续写", ep.Title, choice)
-	if source == "doubao" {
+	if source == "deepseek" {
 		title = fmt.Sprintf("《%s》· %s · AI续写", ep.Title, choice)
 	}
 
@@ -228,9 +228,9 @@ func (s *AIGCService) buildStory(ctx context.Context, epTitle, choice, prompt st
 
 		text, err := s.llm.Chat(ctx, systemPrompt, userPrompt)
 		if err != nil {
-			logger.L().Warn("doubao generate failed, fallback to template", zap.Error(err))
+			logger.L().Warn("deepseek generate failed, fallback to template", zap.Error(err))
 		} else {
-			return text + "\n\n（由豆包大模型生成）", "doubao"
+			return text + "\n\n（由 DeepSeek 大模型生成）", "deepseek"
 		}
 	}
 
@@ -245,7 +245,7 @@ func (s *AIGCService) buildStoryTemplate(epTitle, choice, userLine, hlText strin
 
 %s之后，主角没有退缩。%s在关键时刻做出决定，全场鸦雀无声。%s
 新的伏笔已经埋下：真正的幕后黑手正在靠近，而主角手中握着的，正是观众在互动高潮时埋下的那张「底牌」。
-（模板续写；配置 VOLC_ARK_API_KEY 和 VOLC_ARK_MODEL 后将使用豆包大模型）`,
+（模板续写；配置好 DeepSeek API Key 后将使用 DeepSeek 大模型）`,
 		epTitle, choice, userLine, hlText, choice, s.extraBeat(choice))
 }
 

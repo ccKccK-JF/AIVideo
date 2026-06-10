@@ -8,6 +8,15 @@ import { GlassCard } from '../components/GlassCard';
 import { CommentsDrawer } from '../components/CommentsDrawer';
 import { DanmakuOverlay } from '../components/DanmakuOverlay';
 
+const parseComponentConfig = (componentJson?: string) => {
+  if (!componentJson) return {};
+  try {
+    return JSON.parse(componentJson);
+  } catch {
+    return {};
+  }
+};
+
 export const Player = () => {
   const { id } = useParams();
   const location = useLocation();
@@ -83,35 +92,44 @@ export const Player = () => {
   useEffect(() => {
     if (!video?.episode_id) return;
     
-    fetchHighlights(video.episode_id).then(setHighlights).catch(console.error);
-    fetchBranchPoints(video.episode_id).then(setBranchPoints).catch(console.error);
+    fetchHighlights(video.episode_id).then(res => {
+      if (Array.isArray(res)) setHighlights(res);
+    }).catch(console.error);
+    fetchBranchPoints(video.episode_id).then(res => {
+      if (Array.isArray(res)) setBranchPoints(res);
+    }).catch(console.error);
 
     // Setup WebSocket for realtime interaction broadcasts
-    const ws = new WebSocket(`${WS_HOST}/ws?room=${video.episode_id}`);
+    const wsUrl = `${WS_HOST}/ws?episode_id=${video.episode_id}`;
+    const ws = new WebSocket(wsUrl);
     ws.onmessage = (event) => {
-      const data = JSON.parse(event.data);
-      if (data.type === 'count_update') {
-        // Someone clicked a highlight, show a subtle background effect or floating emoji
-        const emoji = data.emoji || '✨';
-        
-        // We can create a non-intrusive floating particle effect for other users' clicks
-        const particle = document.createElement('div');
-        particle.innerHTML = emoji;
-        particle.className = 'pointer-events-none fixed z-[55] text-4xl animate-float-up opacity-0 drop-shadow-lg';
-        
-        // Random starting position near the bottom right
-        const startX = window.innerWidth - 100 + (Math.random() * 60 - 30);
-        particle.style.left = `${startX}px`;
-        particle.style.bottom = '150px';
-        
-        document.body.appendChild(particle);
-        
-        // Remove after animation
-        setTimeout(() => {
-          if (document.body.contains(particle)) {
-            document.body.removeChild(particle);
-          }
-        }, 2000);
+      try {
+        const data = JSON.parse(event.data);
+        if (data.type === 'count_update') {
+          // Someone clicked a highlight, show a subtle background effect or floating emoji
+          const emoji = data.emoji || '✨';
+          
+          // We can create a non-intrusive floating particle effect for other users' clicks
+          const particle = document.createElement('div');
+          particle.innerHTML = emoji;
+          particle.className = 'pointer-events-none fixed z-[55] text-4xl animate-float-up opacity-0 drop-shadow-lg';
+          
+          // Random starting position near the bottom right
+          const startX = window.innerWidth - 100 + (Math.random() * 60 - 30);
+          particle.style.left = `${startX}px`;
+          particle.style.bottom = '150px';
+          
+          document.body.appendChild(particle);
+          
+          // Remove after animation
+          setTimeout(() => {
+            if (document.body.contains(particle)) {
+              document.body.removeChild(particle);
+            }
+          }, 2000);
+        }
+      } catch (e) {
+        console.error('Failed to parse websocket message in Player:', e);
       }
     };
 
@@ -166,7 +184,8 @@ export const Player = () => {
     try {
       // Trigger rich visual and speed effects based on interaction
       const hlType = activeHighlight.type;
-      const emoji = JSON.parse(activeHighlight.component_json || '{}').emoji || '✨';
+      const componentConfig = parseComponentConfig(activeHighlight.component_json);
+      const emoji = componentConfig.emoji || '✨';
       
       setInteractionEffect({ active: true, type: hlType, emoji });
       playSoundEffect(hlType);
@@ -347,9 +366,13 @@ export const Player = () => {
               className="absolute left-4 top-1/2 -translate-y-1/2 z-50 max-w-[280px]"
             >
               <GlassCard className="p-6 border-rose-gold/30 flex flex-col gap-4 shadow-[0_0_30px_rgba(183,110,121,0.2)]">
+                {(() => {
+                  const componentConfig = parseComponentConfig(activeHighlight.component_json);
+                  return (
+                    <>
                 <div className="flex flex-col gap-2">
                   <div className="flex items-center gap-2">
-                    <span className="text-3xl animate-bounce">{JSON.parse(activeHighlight.component_json || '{}').emoji || '✨'}</span>
+                    <span className="text-3xl animate-bounce">{componentConfig.emoji || '✨'}</span>
                     <span className="text-[10px] uppercase tracking-[0.2em] font-bold text-rose-gold/80">Highlight</span>
                   </div>
                   <p className="text-base font-medium leading-relaxed text-white/90">{activeHighlight.content}</p>
@@ -358,8 +381,11 @@ export const Player = () => {
                   onClick={handleInteract}
                   className="w-full py-3 bg-gradient-to-r from-rose-gold to-rose-gold/80 hover:from-rose-gold/90 hover:to-rose-gold text-white rounded-xl text-sm font-bold transition-all shadow-lg active:scale-95"
                 >
-                  {JSON.parse(activeHighlight.component_json || '{}').label || 'Interact'}
+                  {componentConfig.label || 'Interact'}
                 </button>
+                    </>
+                  );
+                })()}
               </GlassCard>
             </motion.div>
           )}
