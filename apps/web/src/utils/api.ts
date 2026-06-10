@@ -1,7 +1,11 @@
 import axios from 'axios';
 
+export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080/api/v1';
+export const API_HOST = import.meta.env.VITE_API_HOST || 'http://localhost:8080';
+export const WS_HOST = import.meta.env.VITE_WS_HOST || 'ws://localhost:8080';
+
 const api = axios.create({
-  baseURL: 'http://localhost:8080/api/v1',
+  baseURL: API_BASE_URL,
   timeout: 30000,
 });
 
@@ -131,7 +135,7 @@ export const uploadVideo = async (title: string, file: File) => {
   
   const token = getStoredToken();
 
-  const res = await fetch('http://localhost:8080/api/v1/videos/upload', {
+  const res = await fetch(`${API_BASE_URL}/videos/upload`, {
     method: 'POST',
     headers: {
       'Authorization': `Bearer ${token}`,

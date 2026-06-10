@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Danmaku, fetchDanmakus, sendDanmaku } from '../utils/api';
+import { Danmaku, fetchDanmakus, sendDanmaku, WS_HOST } from '../utils/api';
 import { Send, Settings } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { useStore } from '../store/useStore';
@@ -32,7 +32,7 @@ export const DanmakuOverlay = ({ episodeId, currentTimeMs, isPlaying }: DanmakuO
 
   useEffect(() => {
     // Setup WebSocket
-    ws.current = new WebSocket(`ws://localhost:8080/ws?room=${episodeId}`);
+    ws.current = new WebSocket(`${WS_HOST}/ws?room=${episodeId}`);
     ws.current.onmessage = (event) => {
       const data = JSON.parse(event.data);
       if (data.type === 'danmaku_new') {

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ArrowLeft, Heart, MessageCircle, Share2, Sparkles, Brain } from 'lucide-react';
-import { fetchHighlights, fetchBranchPoints, interactHighlight, generateBranch, Highlight, BranchPoint, likeVideo, unlikeVideo } from '../utils/api';
+import { fetchHighlights, fetchBranchPoints, interactHighlight, generateBranch, Highlight, BranchPoint, likeVideo, unlikeVideo, API_HOST, WS_HOST } from '../utils/api';
 import { useStore } from '../store/useStore';
 import { GlassCard } from '../components/GlassCard';
 import { CommentsDrawer } from '../components/CommentsDrawer';
@@ -87,7 +87,7 @@ export const Player = () => {
     fetchBranchPoints(video.episode_id).then(setBranchPoints).catch(console.error);
 
     // Setup WebSocket for realtime interaction broadcasts
-    const ws = new WebSocket(`ws://localhost:8080/ws?room=${video.episode_id}`);
+    const ws = new WebSocket(`${WS_HOST}/ws?room=${video.episode_id}`);
     ws.onmessage = (event) => {
       const data = JSON.parse(event.data);
       if (data.type === 'count_update') {
@@ -205,7 +205,7 @@ export const Player = () => {
         setVideoUrl(res.video_url);
         // Play the newly generated content
         if (videoRef.current) {
-          videoRef.current.src = res.video_url.startsWith('http') ? res.video_url : `http://localhost:8080${res.video_url}`;
+          videoRef.current.src = res.video_url.startsWith('http') ? res.video_url : `${API_HOST}${res.video_url}`;
           videoRef.current.play();
         }
       }
@@ -234,7 +234,7 @@ export const Player = () => {
       <div className="relative w-full h-full max-w-[500px] bg-black shadow-2xl overflow-hidden group">
         <video
           ref={videoRef}
-          src={videoUrl.startsWith('http') ? videoUrl : `http://localhost:8080${videoUrl}`}
+          src={videoUrl.startsWith('http') ? videoUrl : `${API_HOST}${videoUrl}`}
           className={`w-full h-full object-cover transition-all duration-300 ${
             interactionEffect ? 'brightness-125 contrast-125 saturate-150 blur-[2px]' : ''
           }`}

@@ -43,7 +43,7 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile.golang
       args:
-        MAIN_PATH: gateway/cmd/server/main.go
+        MAIN_PATH: services/gateway/cmd/server/main.go
         PORT: 8080
     container_name: shortvideo-gateway
     env_file:
@@ -71,7 +71,7 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile.golang
       args:
-        MAIN_PATH: short-video/cmd/server/main.go
+        MAIN_PATH: services/short-video/cmd/server/main.go
         PORT: 8081
     container_name: shortvideo-service
     environment:
@@ -90,7 +90,7 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile.golang
       args:
-        MAIN_PATH: highlight/cmd/server/main.go
+        MAIN_PATH: services/highlight/cmd/server/main.go
         PORT: 8082
     container_name: highlight-service
     depends_on:
@@ -107,7 +107,7 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile.golang
       args:
-        MAIN_PATH: interaction/cmd/server/main.go
+        MAIN_PATH: services/interaction/cmd/server/main.go
         PORT: 8083
     container_name: interaction-service
     depends_on:
@@ -124,9 +124,22 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile.golang
       args:
-        MAIN_PATH: aigc/cmd/server/main.go
+        MAIN_PATH: services/aigc/cmd/server/main.go
         PORT: 8084
     container_name: aigc-service
+    networks:
+      - shortvideo-net
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.frontend
+    container_name: shortvideo-frontend
+    ports:
+      - "80:80"
+    depends_on:
+      - gateway
     networks:
       - shortvideo-net
     restart: unless-stopped
